@@ -1,0 +1,70 @@
+# Wolaz protobuf runtime library
+
+This is the library which you include in your C++ projects. 
+
+```c++
+#include <wolaz.hpp>
+```
+
+This runtime library is the only dependency for generated code.
+The runtime library has no dependencies except standard C++14.
+`runtime/include/wolaz.hpp` carries the templates.
+`runtime/src/wolaz.cpp` carries the non-template wire-format functions.
+
+## C++ standard
+
+The runtime and generated code are `-std=c++14`. `wolaz.hpp` provides its own minimal
+specialized implementations of some library types from later C++ standards.
+
+## Types
+
+| User API Types | |
+|---|---|
+| `decode<M>(bytes)` | The decoding entry point: decodes one message from a `span<const char>`. See [docs/DECODE.md](../docs/DECODE.md). |
+| `encode<E>(buffer, fill)` | The encoding entry point: calls `fill` with encoder `E` to write into the `span<char>` buffer, and returns the number of bytes written from start of the buffer, or `err::buffer_full`. See [docs/ENCODE.md](../docs/ENCODE.md). |
+| `lazy<M>` | An undecoded submessage; constant size regardless of `M`. Decode with `get()`. |
+| `expected<T, E>` | A C++14 stand-in for C++23 `std::expected`. `E` defaults to `string_view`. |
+| `err::*` | The decode errors, as `string_view` constants. |
+| `function_ref<R(Args...)>` | A non-owning, type-erased reference to a callable, like C++26 `std::function_ref`. Never allocates. |
+| `filter_transform(range, f)` | A C++20-ranges-style non-owning non-borrowed view of `range` through `f`. `f` returns an `optional`: empty results are skipped. For building encoder input lazily. |
+| `span<T>` | A non-owning (pointer, size) view, a minimal C++20 `std::span`: `span<char>` for `encode()`'s buffer, `span<const char>` for bytes to decode. Converts from arrays, from anything with `data()` and `size()`, and from `{pointer, size}`; has `begin()` and `end()`. |
+| `optional<T>` | Minimal version of the C++17 `std::optional`. `T` must be default-constructible. |
+| `string_view` | Minimal version of the C++17 `std::string_view`. |
+
+
+| Internal Types | |
+|---|---|
+| `subrange<Codec>` | A lazy view of one repeated field: a (buffer, field number) pair, where generated code narrows the buffer to the field's records and supplies the element count. |
+| `cursor` | A non-owning read head over a byte range, with strict varint/tag/length decoding; each read returns an `optional`. |
+| `codec::*` | One type per protobuf field type, mapping it to a C++ type and knowing how to read it. |
+| `field_span` | Where a field's records lie in a message, as `parse()` finds them. |
+| `internal_decode<M>(bytes, depth)` | As `decode()`, for a message at nesting depth `depth`, which counts towards the recursion limit. For the bodies `lazy::for_each_occurrence()` hands out: decode each at the `lazy`'s `depth()`. |
+| `internal_encode<E>(buffer, context, fill)` | As `encode()`, with a caller-owned `E::encoder_context`, so that LEN prefix guesses carry over from one message to the next. |
+| `writer` | A write head over the caller's buffer, used by generated encoders. |
+| `len_width` | One LEN field's prefix-width guess. Each generated encoder class has an `encoder_context` struct holding one per LEN field, and its submessages' contexts. |
+
+## Bazel
+
+```
+//runtime:wolaz
+```
+
+## Tests
+
+`runtime/test/runtime_test.cpp` covers the wire-format layer directly: varint
+boundaries and over-long rejection, zigzag, little-endian fixed widths, tag
+validation, group skipping (including nesting and the depth limit), packed
+and unpacked repeated fields and their
+mixture, and UTF-8 validation. Its input is written out by hand or produced
+with stock protobuf's encoder.
+
+`test/example_test.cpp`, at the top of the repository, covers the generated
+API: each message is encoded by stock protobuf and decoded by wolaz.
+
+`//runtime:wolaz` is built with `-std=c++14 -pedantic-errors`, and
+`//test:cpp14_test` compiles the generated code the same way. The other test
+builds are C++17, because stock protobuf and abseil require it.
+
+```sh
+bazel test //runtime/test:all //test:all
+```

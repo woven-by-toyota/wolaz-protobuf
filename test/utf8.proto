@@ -1,0 +1,17 @@
+// Editions string fields with and without UTF-8 validation, for cpp14_test.
+//
+// An editions string field is validated unless it sets
+// features.utf8_validation = NONE. (proto3 always validates; proto2 never
+// does, see utf8_proto2.proto.)
+
+edition = "2023";
+
+package wolaz.utf8;
+
+message Editions {
+  // utf8_validation = VERIFY, the edition 2023 default.
+  string checked = 1;
+  // Not validated: decodes like `bytes`.
+  string unchecked = 2 [features.utf8_validation = NONE];
+  repeated string unchecked_list = 3 [features.utf8_validation = NONE];
+}

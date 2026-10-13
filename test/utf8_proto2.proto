@@ -1,0 +1,11 @@
+// proto2 string fields, which are never validated as UTF-8, for cpp14_test.
+
+syntax = "proto2";
+
+package wolaz.utf8;
+
+message Proto2 {
+  optional string name = 1;
+  repeated string names = 2;
+  map<string, string> attributes = 3;
+}

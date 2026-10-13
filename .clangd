@@ -1,0 +1,6 @@
+# WOLAZ_COPTS has -Werror, and stock protobuf's headers come in with -I rather
+# than -isystem. That's fine under GCC. But clangd is Clang-based, and the
+# warnings it raises become errors until it stops with "too many errors
+# emitted". Bazel builds still use -Werror.
+CompileFlags:
+  Remove: [-Werror]

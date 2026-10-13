@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package road_testwork;
+
+message RoadLane {
+    repeated uint64 lanes_next = 1;
+}
+
+message RoadStop {
+    string name = 1;
+}
+
+message RoadPart {
+    uint64 id = 1;
+
+    oneof part {
+        RoadLane lane = 2;
+        RoadStop stop = 3;
+    }
+}
+
+message RoadSection {
+    string name = 1;
+
+    repeated RoadPart parts = 2;
+}
