@@ -8,6 +8,7 @@ warnings could not be distinguished from ours.
 
 visibility([
     "//bazel/...",
+    "//benchmark/...",
     "//conformance/...",
     "//plugin/...",
     "//runtime/...",

@@ -1,0 +1,22 @@
+# BUILD file for the Google Benchmark source archive (see MODULE.bazel), which
+# provides only tools/compare.py and its gbench library, with numpy and scipy
+# from this repository's pip hub.
+
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@wolaz_bench_pip//:requirements.bzl", "requirement")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+exports_files(["LICENSE"])
+
+py_library(
+    name = "compare_lib",
+    srcs = ["tools/compare.py"] + glob(["tools/gbench/*.py"]),
+    imports = ["tools"],
+    deps = [
+        requirement("numpy"),
+        requirement("scipy"),
+    ],
+)

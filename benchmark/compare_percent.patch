@@ -1,0 +1,15 @@
+Prints the Time and CPU changes in compare.py's report as percentages,
++12.34%, instead of fractions, +0.1234. Applied to the Google Benchmark
+source archive in MODULE.bazel, for //benchmark:compare.
+
+--- a/tools/gbench/report.py
++++ b/tools/gbench/report.py
+@@ -408,7 +408,7 @@
+     output_strs = [first_line, "-" * len(first_line)]
+ 
+     fmt_str = (
+-        "{}{:<{}s}{endc}{}{:+16.4f}{endc}{}{:+16.4f}{endc}{:14.0f}{:14.0f}"
++        "{}{:<{}s}{endc}{}{:+16.2%}{endc}{}{:+16.2%}{endc}{:14.0f}{:14.0f}"
+         "{endc}{:14.0f}{:14.0f}"
+     )
+     for benchmark in json_diff_report:

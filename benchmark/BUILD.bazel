@@ -1,0 +1,144 @@
+load("@com_google_protobuf//bazel/toolchains:proto_lang_toolchain.bzl", "proto_lang_toolchain")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+load("//bazel:copts.bzl", "WOLAZ_COPTS", "WOLAZ_PLUGIN_COPTS")
+load("//bazel:wolaz_proto_library.bzl", "wolaz_proto_library")
+load(":bench_glue_library.bzl", "bench_glue_library")
+
+package(default_visibility = ["//visibility:private"])
+
+# Benchmarks of stock protobuf and wolaz on fleetbench's protobuf workload.
+# See README.md. Everything here is tagged manual, so that `bazel test //...`
+# neither downloads fleetbench nor builds it:
+#
+#   bazel run -c opt //benchmark:proto_benchmark
+#   bazel test //benchmark:proto_benchmark_test
+#   bazel run -c opt //benchmark:charts
+#   bazel run //benchmark:compare -- base.json new.json
+
+# The number of MessageN.proto files in fleetbench; see fleetbench.BUILD.bazel.
+NUM_MESSAGES = 10
+
+[wolaz_proto_library(
+    name = "Message%d_wolaz_proto" % i,
+    tags = ["manual"],
+    deps = ["@fleetbench//:Message%d_proto" % i],
+) for i in range(NUM_MESSAGES)]
+
+# Generates Fill() and Walk() for each fleetbench message.
+cc_binary(
+    name = "protoc-gen-wolaz-bench",
+    srcs = ["protoc-gen-wolaz-bench.cpp"],
+    copts = WOLAZ_PLUGIN_COPTS,
+    tags = ["manual"],
+    deps = [
+        "@abseil-cpp//absl/strings",
+        "@com_google_protobuf//:protoc_lib",
+    ],
+)
+
+proto_lang_toolchain(
+    name = "wolaz_bench_toolchain",
+    command_line = "--wolaz-bench_out=$(OUT)",
+    mnemonic = "GenWolazBench",
+    output_files = "multiple",
+    plugin = ":protoc-gen-wolaz-bench",
+    plugin_format_flag = "--plugin=protoc-gen-wolaz-bench=%s",
+    progress_message = "Generating wolaz benchmark glue %{label}",
+    tags = ["manual"],
+    toolchain_type = "@com_google_protobuf//bazel/private:proto_toolchain_type",
+)
+
+bench_glue_library(
+    name = "bench_glue_hdrs",
+    tags = ["manual"],
+    deps = ["@fleetbench//:Message%d_proto" % i for i in range(NUM_MESSAGES)],
+)
+
+cc_library(
+    name = "bench_glue",
+    hdrs = ["bench_support.hpp"],
+    tags = ["manual"],
+    deps = [
+        ":bench_glue_hdrs",
+        "//runtime:wolaz",
+        "@abseil-cpp//absl/strings:cord",
+        "@google_benchmark//:benchmark",
+    ] + ["@fleetbench//:Message%d_cc_proto" % i for i in range(NUM_MESSAGES)] + [
+        ":Message%d_wolaz_proto" % i
+        for i in range(NUM_MESSAGES)
+    ],
+)
+
+cc_binary(
+    name = "proto_benchmark",
+    srcs = ["proto_benchmark.cpp"],
+    copts = WOLAZ_COPTS,
+    tags = ["manual"],
+    deps = [
+        ":bench_glue",
+        "@com_google_protobuf//:protobuf",
+        "@fleetbench//:access_messages",
+        "@fleetbench//:lifecycle",
+        "@google_benchmark//:benchmark",
+    ],
+)
+
+# Checks that wolaz encodes every corpus message byte-for-byte as stock
+# protobuf does, and decodes it, without benchmarking.
+cc_test(
+    name = "proto_benchmark_test",
+    srcs = ["proto_benchmark.cpp"],
+    args = ["--check_only"],
+    copts = WOLAZ_COPTS,
+    tags = ["manual"],
+    deps = [
+        ":bench_glue",
+        "@com_google_protobuf//:protobuf",
+        "@fleetbench//:access_messages",
+        "@fleetbench//:lifecycle",
+        "@google_benchmark//:benchmark",
+    ],
+)
+
+# Runs proto_benchmark and writes RESULT.md and charts/*.svg in the source
+# tree, from its results.
+py_binary(
+    name = "charts",
+    srcs = ["plot/run.py"],
+    args = ["$(rootpath :proto_benchmark)"],
+    data = [":proto_benchmark"],
+    main = "plot/run.py",
+    tags = ["manual"],
+    deps = [":generate"],
+)
+
+py_library(
+    name = "generate",
+    srcs = ["plot/generate.py"],
+    tags = ["manual"],
+)
+
+py_test(
+    name = "generate_test",
+    srcs = ["plot/generate_test.py"],
+    main = "plot/generate_test.py",
+    tags = ["manual"],
+    deps = [":generate"],
+)
+
+# Compares two benchmark runs, JSON files or binaries, with Google
+# Benchmark's tools/compare.py:
+#
+#   bazel run //benchmark:compare -- base.json new.json
+py_binary(
+    name = "compare",
+    srcs = ["plot/compare_runs.py"],
+    main = "plot/compare_runs.py",
+    tags = ["manual"],
+    deps = ["@google_benchmark_tools//:compare_lib"],
+)

@@ -65,6 +65,11 @@ See [conformance/README.md](conformance/README.md) for
 [Google Conformance Runner](https://github.com/protocolbuffers/protobuf/tree/main/conformance)
 results and test instructions.
 
+## Benchmarks
+
+See [benchmark/RESULT.md](benchmark/RESULT.md)
+to compare Wolaz to the Stock Google implementation on the standard Google Protobuf benchmark workload.
+
 ## Development
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for implementation notes and

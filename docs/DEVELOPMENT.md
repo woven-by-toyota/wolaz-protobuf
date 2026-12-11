@@ -401,6 +401,7 @@ bazel clean --expunge
 | `docs/` | user documentation: `ENCODE.md` |
 | `plugin/` | `protoc-gen-wolaz` and its `proto_lang_toolchain`; see `plugin/README.md` |
 | `conformance/` | the two conformance testees and their failure lists; see `conformance/README.md` |
+| `benchmark/` | encode and decode benchmarks against stock protobuf; see `benchmark/README.md` |
 
 
 ## Notes on Decoding

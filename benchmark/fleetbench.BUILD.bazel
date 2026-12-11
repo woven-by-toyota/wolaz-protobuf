@@ -1,0 +1,56 @@
+# BUILD file for the fleetbench source archive (see MODULE.bazel).
+#
+# Builds only the protobuf workload's messages and their generated data, with
+# this repository's protobuf, rather than fleetbench's own BUILD files, which
+# need its whole toolchain: TCMalloc, libpfm, libnuma, gRPC and more.
+
+load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+exports_files(["LICENSE"])
+
+# The number of MessageN.proto files in fleetbench/proto at this release.
+NUM_MESSAGES = 10
+
+[proto_library(
+    name = "Message%d_proto" % i,
+    srcs = ["fleetbench/proto/Message%d.proto" % i],
+) for i in range(NUM_MESSAGES)]
+
+[cc_proto_library(
+    name = "Message%d_cc_proto" % i,
+    deps = [":Message%d_proto" % i],
+) for i in range(NUM_MESSAGES)]
+
+# MessageN_Set_K(): fills a stock message with one of fleetbench's data
+# shapes for it.
+cc_library(
+    name = "access_messages",
+    srcs = ["fleetbench/proto/access_message%d.cc" % i for i in range(NUM_MESSAGES)],
+    hdrs = ["fleetbench/proto/access_message%d.h" % i for i in range(NUM_MESSAGES)] + [
+        "fleetbench/proto/receiver.h",
+    ],
+    deps = [":Message%d_cc_proto" % i for i in range(NUM_MESSAGES)] + [
+        "@abseil-cpp//absl/log:check",
+        "@abseil-cpp//absl/strings:cord",
+        "@abseil-cpp//absl/strings:string_view",
+        "@google_benchmark//:benchmark",
+    ],
+)
+
+# fleetbench's protobuf workload: a sequence of stock protobuf message
+# operations, run by BM_PROTO_Arena and BM_PROTO_NoArena.
+cc_library(
+    name = "lifecycle",
+    srcs = ["fleetbench/proto/lifecycle.cc"],
+    hdrs = ["fleetbench/proto/lifecycle.h"],
+    deps = [
+        ":access_messages",
+        "@com_google_protobuf//:protobuf",
+    ],
+)
