@@ -3,16 +3,7 @@
 // This plugin is written in terms of the Google stock C++ protoc plugin, but
 // the code it generates is written in terms of the runtime/wolaz library.
 //
-// For each input `foo.proto` it writes `foo.wolaz.hpp` containing, for every
-// message, a `decode::M` struct: a constant-size aggregate of lazily-borrowed
-// field views, and a `parse()` overload to fill it from a buffer. Wolaz only
-// decodes; nothing is generated for encoding.
-//
-// The generated code is written to the AUTOSAR C++14 guidelines.
-//
-// Nested and recursive message types are represented by `wolaz::lazy<M>`,
-// which holds only the submessage's bytes, so no generated struct ever
-// contains itself and no indirection has to be allocated.
+// For each input `foo.proto` it writes `foo.wolaz.hpp`.
 
 #include <algorithm>
 #include <cstdint>
