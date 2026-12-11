@@ -1599,7 +1599,7 @@ class filter_transform_iterator final {
   optional<Output> current_;
 };
 
-// A non-owning non-borrowed view of a range, with each element passed through a function
+// A non-owning borrowed view of a range, with each element passed through a function
 // that returns a `wolaz::optional<Output>`: an element whose result is empty
 // is skipped, and the others yield the result's value. Elements are
 // transformed one at a time, as the view is iterated, so nothing is

@@ -1,51 +1,11 @@
-# Wolaz conformance test runner
+# Wolaz Conformance
 
-`wolaz_conformer` is a testee for Google's conformance harness. It reads
-length-prefixed `ConformanceRequest` messages on stdin and replies with
-length-prefixed `ConformanceResponse` messages on stdout.
+Wolaz testees for
+[Google conformance runner](https://github.com/protocolbuffers/protobuf/tree/main/conformance).
 
 ```sh
 bazel test //conformance:conformance_test --cache_test_results=no --test_output=all
 ```
-
-The target uses protobuf's own `conformance_test` macro, whose runner script
-always passes `--enforce_recommended`. See `docs/DEVELOPMENT.md` for running the
-harness by hand.
-
-### Decoder non-conforming: Unknown fields
-
-Fields that the message does not declare are skipped. They are not stored and
-cannot be inspected after decoding. Extensions are skipped the same way.
-
-### Decoder conforming, with caller help: concatenated messages
-
-Protobuf requires that two encoded messages concatenated together
-[parse as their merge](https://protobuf.dev/programming-guides/encoding/#last-one-wins):
-
-1. Singular scalar, string and bytes fields: the last value wins.
-2. Singular message fields: the occurrences merge recursively.
-3. Repeated fields: the elements of every occurrence concatenate.
-
-How Wolaz handles each:
-
-1. Singular scalar, string and bytes fields: the last value wins, as
-   required, at no extra cost.
-2. Singular message fields: Wolaz does not merge them. `lazy::get()` decodes
-   only the last occurrence. To get the merged result, visit every occurrence
-   with `lazy::for_each_occurrence`, decode each one with
-   `wolaz::internal_decode<M>(body, lazy.depth())`, and apply them in wire
-   order yourself, at every level that may be merged. (Stock protobuf also
-   discards a oneof member's earlier occurrences when a different member of
-   the oneof comes between them; `for_each_occurrence` does not.)
-3. Repeated fields: the elements of every occurrence concatenate, as
-   required. Wolaz records the span from the field's first record to its
-   last. If other fields are interleaved in that span, as they are in
-   concatenated messages, every iteration skips over them again.
-
-Stock encoders write each field's records together, so messages constructed 
-directly never have merged messages and interleaved fields. If you expect
-to decode messages which were constructed by concatenation, rather than
-directly, then stock protobuf may be faster (this is unmeasured).
 
 ## Current result
 
@@ -179,3 +139,39 @@ check for that:
 
 Extensions declared on `TestAllTypesProto2` itself (field numbers 120–200) are
 skipped the same way, but no conformance test sends one.
+
+### Decoder non-conforming: Unknown fields
+
+Fields that the message does not declare are skipped. They are not stored and
+cannot be inspected after decoding. Extensions are skipped the same way.
+
+### Decoder conforming, with caller help: concatenated messages
+
+Protobuf requires that two encoded messages concatenated together
+[parse as their merge](https://protobuf.dev/programming-guides/encoding/#last-one-wins):
+
+1. Singular scalar, string and bytes fields: the last value wins.
+2. Singular message fields: the occurrences merge recursively.
+3. Repeated fields: the elements of every occurrence concatenate.
+
+How Wolaz handles each:
+
+1. Singular scalar, string and bytes fields: the last value wins, as
+   required, at no extra cost.
+2. Singular message fields: Wolaz does not merge them. `lazy::get()` decodes
+   only the last occurrence. To get the merged result, visit every occurrence
+   with `lazy::for_each_occurrence`, decode each one with
+   `wolaz::internal_decode<M>(body, lazy.depth())`, and apply them in wire
+   order yourself, at every level that may be merged. (Stock protobuf also
+   discards a oneof member's earlier occurrences when a different member of
+   the oneof comes between them; `for_each_occurrence` does not.)
+3. Repeated fields: the elements of every occurrence concatenate, as
+   required. Wolaz records the span from the field's first record to its
+   last. If other fields are interleaved in that span, as they are in
+   concatenated messages, every iteration skips over them again.
+
+Stock encoders write each field's records together, so messages constructed 
+directly never have merged messages and interleaved fields. If you expect
+to decode messages which were constructed by concatenation, rather than
+directly, then stock protobuf may be faster (this is unmeasured).
+

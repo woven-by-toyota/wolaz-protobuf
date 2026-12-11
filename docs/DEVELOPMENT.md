@@ -516,7 +516,7 @@ From the example `road_testwork.proto`,
 2. We want to be able to specify the data with begin-end iterator pair from a transformed list.
 
    For this style, Wolaz provides a `filter_transform_view` which can be used to turn a function
-   into a non-owning, non-borrowed begin-end range.
+   into a non-owning, borrowed begin-end range.
 
    Wolaz provides a minimal implementation of a C++14 type-erasing `function_ref`.
    The `function_ref` is used internally by

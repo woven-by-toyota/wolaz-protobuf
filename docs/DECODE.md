@@ -38,7 +38,7 @@ lazily iterating over its elements, and `size()`.
 ### Submessage
 
 Submessage fields are represented by `lazy<M>`, which holds only a view of
-the submessage's still-encoded bytes; `get()` decodes it. That is what allows messages with
+the submessage's still-encoded bytes. `get()` decodes it. That is what allows messages with
 recursive submessages to have a constant size.
 
 ### Unknown fields
@@ -269,15 +269,13 @@ Singular strings and bytes come back as
 
 The input buffer must outlive any decoded message that borrows from it.
 
-## Allocation
+## Zero Copy
 
-Decoding never allocates. A decoded message is a fixed-size struct, and
+A decoded message is a fixed-size struct, and
 everything variable-length in it — strings, repeated fields, submessages — is
-a view into the input buffer.
-
-Fields the message does not declare are skipped rather than stored, since
-keeping a variable number of them would mean allocating. They cannot be
-inspected after decoding.
+a lazy view into the input buffer. None of the data is copied out into data
+structures until you copy it out yourself. This is the
+“zero-copy deserialization” feature.
 
 ## Validation
 

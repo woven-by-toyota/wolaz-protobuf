@@ -26,7 +26,7 @@ specialized implementations of some library types from later C++ standards.
 | `expected<T, E>` | A C++14 stand-in for C++23 `std::expected`. `E` defaults to `string_view`. |
 | `err::*` | The decode errors, as `string_view` constants. |
 | `function_ref<R(Args...)>` | A non-owning, type-erased reference to a callable, like C++26 `std::function_ref`. Never allocates. |
-| `filter_transform(range, f)` | A C++20-ranges-style non-owning non-borrowed view of `range` through `f`. `f` returns an `optional`: empty results are skipped. For building encoder input lazily. |
+| `filter_transform(range, f)` | A C++20-ranges-style non-owning view of `range` through `f`. `f` returns an `optional`: empty results are skipped. For building encoder input lazily. |
 | `span<T>` | A non-owning (pointer, size) view, a minimal C++20 `std::span`: `span<char>` for `encode()`'s buffer, `span<const char>` for bytes to decode. Converts from arrays, from anything with `data()` and `size()`, and from `{pointer, size}`; has `begin()` and `end()`. |
 | `optional<T>` | Minimal version of the C++17 `std::optional`. `T` must be default-constructible. |
 | `string_view` | Minimal version of the C++17 `std::string_view`. |
