@@ -221,6 +221,50 @@ std::string QualifiedEnum(const EnumDescriptor* d) {
                     : absl::StrCat("::", ns, "::decode::", FlatName(d));
 }
 
+// `text`, a comment from a .proto file, as C++ line comments: each line
+// prefixed with `prefix` and "// ". protoc gives a `//` comment's lines with
+// their leading space, and a `/* */` comment's lines without, so the space
+// is added only where it is missing.
+std::string CommentLines(absl::string_view text, absl::string_view prefix) {
+  std::string out;
+  while (!text.empty() && text.back() == '\n') text.remove_suffix(1);
+  while (!text.empty()) {
+    const size_t end = text.find('\n');
+    absl::string_view line = text.substr(0, end);
+    while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) {
+      line.remove_suffix(1);
+    }
+    const absl::string_view space =
+        (line.empty() || line.front() == ' ') ? "" : " ";
+    absl::StrAppend(&out, prefix, "//", space, line, "\n");
+    text = (end == absl::string_view::npos) ? absl::string_view()
+                                            : text.substr(end + 1);
+  }
+  return out;
+}
+
+// `heading`, then the comments written with `d` in the .proto file, if
+// protoc was given them, as C++ line comments indented by `prefix`.
+template <class D>
+std::string SourceComment(const D* d, absl::string_view heading,
+                          absl::string_view prefix) {
+  std::string out = absl::StrCat(prefix, "// ", heading, "\n");
+  google::protobuf::SourceLocation location;
+  if (d->GetSourceLocation(&location)) {
+    const std::string comments =
+        CommentLines(location.leading_comments, prefix) +
+        CommentLines(location.trailing_comments, prefix);
+    if (!comments.empty()) absl::StrAppend(&out, prefix, "//\n", comments);
+  }
+  return out;
+}
+
+// The comment for a message's generated struct or class: the message's full
+// name, then its comments from the .proto file.
+std::string MessageComment(const Descriptor* d) {
+  return SourceComment(d, d->full_name(), "");
+}
+
 std::string IncludeGuard(const FileDescriptor* f) {
   std::string g = absl::StrCat("WOLAZ_GENERATED_", f->name());
   for (char& c : g) {
@@ -419,6 +463,12 @@ std::string ProtoDeclaration(const FieldDescriptor* f) {
     type = absl::StrCat(f->is_repeated() ? "repeated " : "", ProtoTypeName(f));
   }
   return absl::StrCat(type, " ", f->name(), " = ", f->number(), ";");
+}
+
+// The comment for a field's generated member: its declaration in the .proto
+// file, then its comments from there.
+std::string FieldComment(const FieldDescriptor* f) {
+  return SourceComment(f, ProtoDeclaration(f), "  ");
 }
 
 // Names that generated code declares in each `decode` namespace, which a
@@ -951,14 +1001,15 @@ void WolazGenerator::WriteEnum(const EnumDescriptor* e, Printer* p) const {
 void WolazGenerator::WriteDecodeStruct(const Descriptor* d, Printer* p) const {
   const std::string name = FlatName(d);
   const MessageNames names = NamesOf(d);
-  p->Print("// $full$\nstruct $name$ {\n", "full", d->full_name(), "name", name);
+  p->Print("$comment$struct $name$ {\n", "comment", MessageComment(d), "name",
+           name);
 
   bool first = true;
   for (const FieldDescriptor* f : FieldsInNumberOrder(d)) {
     if (!first) p->Print("\n");
     first = false;
     const std::string& fname = names.field.at(f);
-    p->Print("  // $decl$\n", "decl", ProtoDeclaration(f));
+    p->Print("$comment$", "comment", FieldComment(f));
     if (f->is_repeated()) {
       p->Print("  ::wolaz::subrange<$codec$> $fname${};\n", "codec", CodecOf(f),
                "fname", fname);
@@ -1145,11 +1196,10 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
   const MessageNames names = NamesOf(d);
   const EncoderNames methods = EncoderNamesOf(d, names);
   p->Print(
-      "// Encodes a $full$. Each method writes one field; call them in\n"
-      "// field-number order for the canonical encoding stock protobuf writes.\n"
+      "$comment$"
       "class $name$ final {\n"
       " public:\n",
-      "full", d->full_name(), "name", EncoderName(d));
+      "comment", MessageComment(d), "name", EncoderName(d));
 
   const Descriptor* owner = layout.owner.at(d);
   if (owner == d) {
@@ -1177,7 +1227,7 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
 
   for (const FieldDescriptor* f : FieldsInNumberOrder(d)) {
     const std::string& fname = methods.set.at(f);
-    p->Print("\n  // $decl$\n", "decl", ProtoDeclaration(f));
+    p->Print("\n$comment$", "comment", FieldComment(f));
     if (f->is_map()) {
       const Descriptor* entry = f->message_type();
       const FieldDescriptor* key = entry->map_key();
@@ -1205,6 +1255,10 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
                              layout.fields.at(f).width, ", values);")
               : absl::StrCat("out_->write_expanded<", CodecOf(f), ">(",
                              f->number(), "U, values);");
+      // Separates the field's own comments, if it has any, from these.
+      if (FieldComment(f).find('\n') + 1 < FieldComment(f).size()) {
+        p->Print("  //\n");
+      }
       p->Print(
           "  // Writes every element of `values`, $how$.\n"
           "  template <class Range>\n"
