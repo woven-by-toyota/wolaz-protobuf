@@ -2,9 +2,15 @@
 
 ## Unreleased changes
 
-- Benchmark-guided performance improvements by James Brock.
+## v1.0.1
+
+__2026-12-13__
+
 - Add Fleetbench benchmark suite by James Brock.
+- Benchmark-guided performance improvements by James Brock.
 
 ## v1.0.0
+
+__2026-11-29__
 
 Initial version by James Brock.

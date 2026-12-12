@@ -1,8 +1,7 @@
 module(
     name = "wolaz_protobuf",
-    version = "1.0.0",
+    version = "1.0.1",
     bazel_compatibility = [">=8.0.0"],
-    compatibility_level = 1,
 )
 
 # protoc, libprotobuf and the conformance test runner. The repo_name matches
