@@ -13,12 +13,7 @@ namespace wolaz {
 namespace {
 
 // The wire-format constants, shared with the inline readers in wolaz.hpp.
-using detail::bits_per_byte;
 using detail::byte_at;
-using detail::byte_mask;
-using detail::fixed32_size;
-using detail::fixed64_size;
-using detail::tag_wire_type_bits;
 using detail::varint_bits_per_byte;
 using detail::varint_continuation_bit;
 using detail::varint_payload_mask;
@@ -97,7 +92,7 @@ void writer::write_byte(const std::uint32_t byte) noexcept {
   }
 }
 
-void writer::write_varint(const std::uint64_t v) noexcept {
+void writer::write_varint_near_end(const std::uint64_t v) noexcept {
   std::uint64_t rest{v};
   while (rest > varint_payload_mask) {
     write_byte(static_cast<std::uint32_t>(rest & varint_payload_mask) |
@@ -105,39 +100,6 @@ void writer::write_varint(const std::uint64_t v) noexcept {
     rest >>= varint_bits_per_byte;
   }
   write_byte(static_cast<std::uint32_t>(rest));
-}
-
-void writer::write_tag(const std::uint32_t field,
-                       const wire_type wire) noexcept {
-  const std::uint32_t tag{(field << tag_wire_type_bits) |
-                          static_cast<std::uint32_t>(wire)};
-  write_varint(tag);
-}
-
-void writer::write_fixed32(const std::uint32_t v) noexcept {
-  for (std::uint32_t i{0U}; i < static_cast<std::uint32_t>(fixed32_size);
-       ++i) {
-    write_byte((v >> (bits_per_byte * i)) & byte_mask);
-  }
-}
-
-void writer::write_fixed64(const std::uint64_t v) noexcept {
-  for (std::uint32_t i{0U}; i < static_cast<std::uint32_t>(fixed64_size);
-       ++i) {
-    write_byte(static_cast<std::uint32_t>((v >> (bits_per_byte * i)) &
-                                          byte_mask));
-  }
-}
-
-void writer::write_bytes(const string_view bytes) noexcept {
-  if (failed_ || (remaining() < bytes.size())) {
-    fail();
-  } else if (!bytes.empty()) {
-    static_cast<void>(std::memcpy(&buf_[pos_], bytes.data(), bytes.size()));
-    pos_ += bytes.size();
-  } else {
-    // Nothing to write.
-  }
 }
 
 void writer::put_varint(const std::size_t at, const std::uint64_t v,
@@ -153,9 +115,7 @@ void writer::put_varint(const std::size_t at, const std::uint64_t v,
   }
 }
 
-len_mark writer::begin_len(const std::uint32_t field,
-                           len_width& guess) noexcept {
-  write_tag(field, wire_type::len);
+len_mark writer::begin_len_slow(len_width& guess) noexcept {
   // Never reserve more than the widest length that could still fit.
   const std::size_t widest{varint_size(static_cast<std::uint64_t>(remaining()))};
   const std::size_t guessed{guess.guess()};
@@ -168,7 +128,7 @@ len_mark writer::begin_len(const std::uint32_t field,
   return len_mark{pos_, width, std::addressof(guess)};
 }
 
-void writer::end_len(const len_mark mark) noexcept {
+void writer::end_len_slow(const len_mark mark) noexcept {
   if (!failed_) {
     const std::size_t length{pos_ - mark.body};
     const std::size_t width{varint_size(static_cast<std::uint64_t>(length))};

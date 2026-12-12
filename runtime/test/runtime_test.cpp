@@ -600,6 +600,26 @@ void test_writer_full() {
   CHECK(w.failed());
   w.write_varint(1);
   CHECK(w.failed());
+  CHECK_EQ(w.size(), 2u);
+  CHECK(buffer[2] == 0);  // the 1 was not written into the room left
+
+  // The same for every kind of write, and for LEN records, near the end of
+  // a larger buffer, where the inline fast paths do not apply.
+  char big[12] = {};
+  wolaz::writer w2(big, sizeof big);
+  wolaz::len_width guess;
+  const wolaz::len_mark mark = w2.begin_len(1, guess);
+  w2.write_fixed64(1);
+  CHECK(!w2.failed());
+  w2.write_fixed64(2);  // does not fit
+  CHECK(w2.failed());
+  const std::size_t size = w2.size();
+  w2.write_bytes(wolaz::string_view("x", 1));
+  w2.write_fixed32(3);
+  w2.write_tag(1, wolaz::wire_type::varint);
+  w2.end_len(mark);
+  CHECK(w2.failed());
+  CHECK_EQ(w2.size(), size);
 }
 
 void test_utf8() {

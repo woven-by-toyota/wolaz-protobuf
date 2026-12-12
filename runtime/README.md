@@ -8,9 +8,10 @@ This is the library which you include in your C++ projects.
 
 This runtime library is the only dependency for generated code.
 The runtime library has no dependencies except standard C++14.
-`runtime/include/wolaz.hpp` carries the templates, and the readers every
-decode spends its time in (tags, varints, fixed-width values and lengths), so
-that they can be inlined.
+`runtime/include/wolaz.hpp` carries the templates, and the readers and
+writers every decode and encode spends its time in (tags, varints,
+fixed-width values, lengths and short LEN prefixes), so that they can be
+inlined.
 `runtime/src/wolaz.cpp` carries the other non-template wire-format functions.
 
 ## C++ standard

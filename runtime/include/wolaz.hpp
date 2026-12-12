@@ -493,8 +493,6 @@ constexpr std::uint32_t tag_wire_type_mask{0x7U};
 
 constexpr std::size_t fixed32_size{4U};
 constexpr std::size_t fixed64_size{8U};
-constexpr std::uint32_t bits_per_byte{8U};
-constexpr std::uint32_t byte_mask{0xFFU};
 
 // The byte at index `i` of `s`, as an unsigned value. The wire format is
 // carried in `char` buffers so that it can be viewed directly from
@@ -632,17 +630,19 @@ inline optional<std::uint32_t> cursor::read_varint32_strict() noexcept {
   return nullopt;
 }
 
+// The bytes are combined one by one, little-endian, with constant shifts.
+// That is correct on any host, and compilers merge it into one 4- or 8-byte
+// load; a loop with a variable shift is not merged.
 inline optional<std::uint32_t> cursor::read_fixed32() noexcept {
   if (remaining() < detail::fixed32_size) {
     return nullopt;
   }
   const string_view buf{buf_};
   const std::size_t pos{pos_};
-  std::uint32_t v{0U};
-  for (std::size_t i{0U}; i < detail::fixed32_size; ++i) {
-    const std::uint32_t byte{detail::byte_at(buf, pos + i)};
-    v |= byte << (detail::bits_per_byte * static_cast<std::uint32_t>(i));
-  }
+  const std::uint32_t v{detail::byte_at(buf, pos) |
+                        (detail::byte_at(buf, pos + 1U) << 8U) |
+                        (detail::byte_at(buf, pos + 2U) << 16U) |
+                        (detail::byte_at(buf, pos + 3U) << 24U)};
   pos_ = pos + detail::fixed32_size;
   return optional<std::uint32_t>{v};
 }
@@ -653,13 +653,16 @@ inline optional<std::uint64_t> cursor::read_fixed64() noexcept {
   }
   const string_view buf{buf_};
   const std::size_t pos{pos_};
-  std::uint64_t v{0U};
-  for (std::size_t i{0U}; i < detail::fixed64_size; ++i) {
-    const std::uint64_t byte{detail::byte_at(buf, pos + i)};
-    v |= byte << (detail::bits_per_byte * static_cast<std::uint32_t>(i));
-  }
+  const std::uint64_t low{detail::byte_at(buf, pos) |
+                          (detail::byte_at(buf, pos + 1U) << 8U) |
+                          (detail::byte_at(buf, pos + 2U) << 16U) |
+                          (detail::byte_at(buf, pos + 3U) << 24U)};
+  const std::uint64_t high{detail::byte_at(buf, pos + 4U) |
+                           (detail::byte_at(buf, pos + 5U) << 8U) |
+                           (detail::byte_at(buf, pos + 6U) << 16U) |
+                           (detail::byte_at(buf, pos + 7U) << 24U)};
   pos_ = pos + detail::fixed64_size;
-  return optional<std::uint64_t>{v};
+  return optional<std::uint64_t>{low | (high << 32U)};
 }
 
 inline optional<string_view> cursor::read_bytes(
@@ -877,8 +880,24 @@ class writer final {
 
  private:
   std::size_t remaining() const noexcept { return cap_ - pos_; }
-  void fail() noexcept { failed_ = true; }
+  // A failed writer also has no room left, so that fits() needs only one
+  // comparison.
+  void fail() noexcept {
+    failed_ = true;
+    cap_ = pos_;
+  }
+  // Room for `count` more bytes. False on a writer that has failed, for any
+  // `count` above zero.
+  bool fits(const std::size_t count) const noexcept {
+    return remaining() >= count;
+  }
   void write_byte(const std::uint32_t byte) noexcept;
+  // write_varint() near the end of the buffer, one byte at a time.
+  void write_varint_near_end(const std::uint64_t v) noexcept;
+  // begin_len() and end_len() for the cases their inline parts do not
+  // handle: near the end of the buffer, and a wrong or wide guess.
+  len_mark begin_len_slow(len_width& guess) noexcept;
+  void end_len_slow(const len_mark mark) noexcept;
   // Writes `v` as a varint of exactly `width` bytes at `at`.
   void put_varint(const std::size_t at, const std::uint64_t v,
                   const std::size_t width) noexcept;
@@ -888,6 +907,103 @@ class writer final {
   std::size_t pos_;
   bool failed_;
 };
+
+// The writes every encode spends its time in are inline, like the cursor's
+// readers, and work on local copies of the buffer and position, so that the
+// position is written back once per value rather than once per byte. Each
+// checks for room once, up front.
+
+inline void writer::write_varint(const std::uint64_t v) noexcept {
+  if (fits(detail::varint_max_bytes)) {
+    char* const out{buf_};
+    std::size_t pos{pos_};
+    std::uint64_t rest{v};
+    while (rest > detail::varint_payload_mask) {
+      out[pos] = static_cast<char>(static_cast<std::uint8_t>(
+          (rest & detail::varint_payload_mask) |
+          detail::varint_continuation_bit));
+      ++pos;
+      rest >>= detail::varint_bits_per_byte;
+    }
+    out[pos] = static_cast<char>(static_cast<std::uint8_t>(rest));
+    pos_ = pos + 1U;
+  } else {
+    write_varint_near_end(v);
+  }
+}
+
+inline void writer::write_tag(const std::uint32_t field,
+                              const wire_type wire) noexcept {
+  write_varint(static_cast<std::uint64_t>(
+      (field << detail::tag_wire_type_bits) |
+      static_cast<std::uint32_t>(wire)));
+}
+
+// Most LEN records are short, and their guess is one byte. Those are handled
+// inline; anything else by begin_len_slow() and end_len_slow().
+inline len_mark writer::begin_len(const std::uint32_t field,
+                                  len_width& guess) noexcept {
+  write_tag(field, wire_type::len);
+  if ((guess.guess() == 1U) && fits(detail::varint_max_bytes)) {
+    ++pos_;
+    return len_mark{pos_, 1U, std::addressof(guess)};
+  }
+  return begin_len_slow(guess);
+}
+
+inline void writer::end_len(const len_mark mark) noexcept {
+  const std::size_t length{pos_ - mark.body};
+  if ((!failed_) && (mark.width == 1U) &&
+      (length <= detail::varint_payload_mask)) {
+    buf_[mark.body - 1U] = static_cast<char>(static_cast<std::uint8_t>(length));
+  } else {
+    end_len_slow(mark);
+  }
+}
+
+// The bytes are stored one by one, little-endian, with constant shifts.
+// That is correct on any host, and compilers merge it into one 4- or 8-byte
+// store; a loop with a variable shift is not merged.
+inline void writer::write_fixed32(const std::uint32_t v) noexcept {
+  if (fits(detail::fixed32_size)) {
+    char* const out{&buf_[pos_]};
+    out[0] = static_cast<char>(static_cast<std::uint8_t>(v));
+    out[1] = static_cast<char>(static_cast<std::uint8_t>(v >> 8U));
+    out[2] = static_cast<char>(static_cast<std::uint8_t>(v >> 16U));
+    out[3] = static_cast<char>(static_cast<std::uint8_t>(v >> 24U));
+    pos_ += detail::fixed32_size;
+  } else {
+    fail();
+  }
+}
+
+inline void writer::write_fixed64(const std::uint64_t v) noexcept {
+  if (fits(detail::fixed64_size)) {
+    char* const out{&buf_[pos_]};
+    out[0] = static_cast<char>(static_cast<std::uint8_t>(v));
+    out[1] = static_cast<char>(static_cast<std::uint8_t>(v >> 8U));
+    out[2] = static_cast<char>(static_cast<std::uint8_t>(v >> 16U));
+    out[3] = static_cast<char>(static_cast<std::uint8_t>(v >> 24U));
+    out[4] = static_cast<char>(static_cast<std::uint8_t>(v >> 32U));
+    out[5] = static_cast<char>(static_cast<std::uint8_t>(v >> 40U));
+    out[6] = static_cast<char>(static_cast<std::uint8_t>(v >> 48U));
+    out[7] = static_cast<char>(static_cast<std::uint8_t>(v >> 56U));
+    pos_ += detail::fixed64_size;
+  } else {
+    fail();
+  }
+}
+
+inline void writer::write_bytes(const string_view bytes) noexcept {
+  if (!fits(bytes.size())) {
+    fail();
+  } else if (!bytes.empty()) {
+    static_cast<void>(std::memcpy(&buf_[pos_], bytes.data(), bytes.size()));
+    pos_ += bytes.size();
+  } else {
+    // Nothing to write.
+  }
+}
 
 // True if `value` is the default of its type, which a field without presence
 // (a proto3 singular field, say) does not encode, as stock protobuf does not.

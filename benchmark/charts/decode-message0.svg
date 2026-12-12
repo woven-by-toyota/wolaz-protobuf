@@ -29,12 +29,12 @@
   <rect x="132" y="58" width="164.8" height="24" rx="2" fill="#AAAAAA"/>
   <text x="301.8" y="74.0" class="value">275</text>
   <text x="120" y="104.0" text-anchor="end" class="label">StockArena</text>
-  <rect x="132" y="88" width="270.3" height="24" rx="2" fill="#6F7278"/>
-  <text x="407.3" y="104.0" class="value">450</text>
+  <rect x="132" y="88" width="266.5" height="24" rx="2" fill="#6F7278"/>
+  <text x="403.5" y="104.0" class="value">444</text>
   <text x="120" y="134.0" text-anchor="end" class="label">StockReused</text>
-  <rect x="132" y="118" width="390.9" height="24" rx="2" fill="#414449"/>
-  <text x="527.9" y="134.0" class="value">652</text>
+  <rect x="132" y="118" width="389.3" height="24" rx="2" fill="#414449"/>
+  <text x="526.3" y="134.0" class="value">649</text>
   <text x="120" y="164.0" text-anchor="end" class="label">Wolaz</text>
-  <rect x="132" y="148" width="376.6" height="24" rx="2" fill="#EB0A1E"/>
-  <text x="513.6" y="164.0" class="value">628</text>
+  <rect x="132" y="148" width="391.0" height="24" rx="2" fill="#EB0A1E"/>
+  <text x="528.0" y="164.0" class="value">652</text>
 </svg>
