@@ -1,30 +1,6 @@
-// Wolaz protobuf runtime library.
+// Wolaz Protobuf runtime library
 //
-// A lazy, allocation-free decoder for the protobuf binary wire format.
-//
-// Decoding never copies and never allocates. A decoded message is a plain
-// aggregate of fixed size: singular scalars are stored by value, singular
-// strings and bytes as `string_view` pointing into the caller's input
-// buffer, and repeated fields as a `wolaz::subrange`, which is just a
-// (buffer, field number) pair. Nothing in a repeated field is touched until
-// the caller iterates it, at which point elements are produced one at a time
-// with no intermediate storage.
-//
-// Decoding is one level at a time. Decoding a message validates its own
-// fields, but a submessage is only checked for being a well-formed
-// length-delimited record or group. Its contents are decoded and validated
-// when the caller decodes it with `lazy::get()`, which reports any error
-// found then.
-//
-// The caller's input buffer must outlive any decoded message that borrows from
-// it. This is the one invariant the zero-copy guarantee rests on.
-//
-// Encoding is the reverse, and also allocation-free: generated encoder classes
-// write fields one at a time into a buffer the caller provides. See
-// docs/ENCODE.md.
-//
-// The code is written to the AUTOSAR C++14 guidelines. The deviations it
-// relies on are listed in runtime/README.md.
+// Deviations from the AUTOSAR C++14 guidelines are noted in comments.
 
 #ifndef WOLAZ_HPP
 #define WOLAZ_HPP
@@ -62,12 +38,6 @@ using void_t = typename make_void<T...>::type;
 template <bool B>
 using bool_constant = std::integral_constant<bool, B>;
 
-// string_view
-//
-// A non-owning view of a run of chars, like C++17 string_view, with only
-// what decoding needs. It converts from anything with char data() and size(),
-// such as std::string or std::string_view, and explicitly to std::string.
-
 namespace detail {
 
 // The length of a NUL-terminated string. constexpr, so that a string_view
@@ -82,6 +52,13 @@ constexpr std::size_t c_string_length(const char* const s) noexcept {
 
 }  // namespace detail
 
+// Wolaz C++14 string_view
+//
+// Similar to https://en.cppreference.com/cpp/header/string_view
+//
+// A non-owning view of a run of chars, like C++17 string_view, with only
+// what Wolaz needs. It converts from anything with char data() and size()
+// such as std::string or std::string_view, and explicitly to std::string.
 class string_view final {
  public:
   using value_type = char;
@@ -113,7 +90,7 @@ class string_view final {
 
   // Pointers into the viewed chars, so a view works with range-for and the
   // standard algorithms. end() is the one use of pointer arithmetic (deviation
-  // from M5-0-15, see runtime/README.md). For an empty default-constructed
+  // from M5-0-15). For an empty default-constructed
   // view both are nullptr, and nullptr + 0 is well defined.
   constexpr const_iterator begin() const noexcept { return data_; }
   constexpr const_iterator end() const noexcept { return data_ + size_; }
@@ -150,7 +127,9 @@ std::basic_ostream<Ch, Tr>& operator<<(std::basic_ostream<Ch, Tr>& os,
   return os.write(s.data(), static_cast<std::streamsize>(s.size()));
 }
 
-// span
+// Wolaz C++14 span
+//
+// Similar to https://en.cppreference.com/cpp/header/span
 //
 // A non-owning view of a run of `T`, like C++20 std::span with a dynamic
 // extent, with only what encode() and decode() need: `span<char>` is a buffer
@@ -162,7 +141,6 @@ std::basic_ostream<Ch, Tr>& operator<<(std::basic_ostream<Ch, Tr>& os,
 // A string literal is a `const char` array whose last element is its NUL
 // terminator, so a span of one includes the NUL: wrap literal bytes in a
 // string_view with an explicit size instead.
-
 template <class T>
 class span final {
  public:
@@ -204,7 +182,7 @@ class span final {
 
   // Pointers to the elements, so a span works with range-for and the
   // standard algorithms. end() is pointer arithmetic (deviation from
-  // M5-0-15, see runtime/README.md). For an empty default-constructed span
+  // M5-0-15). For an empty default-constructed span
   // both are nullptr, and nullptr + 0 is well defined.
   constexpr iterator begin() const noexcept { return data_; }
   constexpr iterator end() const noexcept { return data_ + size_; }
@@ -214,23 +192,31 @@ class span final {
   size_type size_;
 };
 
-// optional
+// Wolaz C++14 nullopt_t
 //
-// Like C++17 std::optional, with only what generated code and its callers
-// need. The value is held as a member, so `T` must be default-constructible,
-// and an optional of a trivially copyable `T` is itself trivially copyable.
-// It converts implicitly from a `T`, like std::optional, so `optional<int> x =
-// 3` works (deviation from A12-1-4, see docs/DEVELOPMENT.md).
-//
-// value() differs from std::optional's: there are no exceptions, so an empty
-// optional's value() is its default-constructed `T` instead of a throw.
-
+// Similar to https://en.cppreference.com/cpp/utility/optional/nullopt_t
 class nullopt_t final {
  public:
   explicit constexpr nullopt_t(std::int32_t) noexcept {}
 };
+
+// Wolaz C++14 nullopt
+//
+// Similar to https://en.cppreference.com/cpp/utility/optional/nullopt
 constexpr nullopt_t nullopt{0};
 
+// Wolaz C++14 optional
+//
+// Similar to https://en.cppreference.com/w/cpp/header/optional
+//
+// Like C++17 std::optional, with only what generated code and its callers
+// need. The value is held as a member, so `T` must be default-constructible,
+// and an optional of a trivially copyable `T` is itself trivially copyable.
+// It converts implicitly from a `T`, like std::optional,
+// so `optional<int> x = 3` works (deviation from A12-1-4, see docs/DEVELOPMENT.md).
+//
+// value() differs from std::optional's: there are no exceptions, so an empty
+// optional's value() is its default-constructed `T` instead of a throw.
 template <class T>
 class optional final {
   static_assert(std::is_default_constructible<T>::value,
@@ -299,17 +285,6 @@ class optional final {
   bool has_;
 };
 
-// Errors
-//
-// An error is a `string_view` describing what went wrong. The messages are
-// static strings, so a failed decode does not allocate. They are constexpr,
-// so they are usable from other translation units' static initializers.
-//
-// Compare an error against these with `==`, which compares the text.
-//
-// They are static members of a class template, so that each is a single
-// object defined in this header, whichever standard each translation unit
-// uses.
 namespace detail {
 template <class Unused = void>
 struct errors {
@@ -348,8 +323,23 @@ constexpr string_view errors<Unused>::buffer_full;
 #endif
 }  // namespace detail
 
+// Errors
+//
+// An error is a `string_view` describing what went wrong. The messages are
+// static strings, so a failed decode does not allocate. They are 
+// constexpr, so they are usable from other translation units' static initializers.
+//
+// Compare an error against these with `==`, which compares the text.
+//
+// They are static members of a class template, so that each is a single
+// object defined in this header, whichever standard each translation unit
+// uses.
 using err = detail::errors<>;
 
+// Wolaz C++14 expected
+//
+// Similar to https://en.cppreference.com/cpp/utility/expected
+//
 // A minimal stand-in for C++23 `std::expected`, sufficient for generated code.
 template <class T, class E = string_view>
 class expected final {
@@ -506,8 +496,8 @@ inline std::uint32_t byte_at(const string_view s, const std::size_t i) noexcept 
 // cursor: a non-owning read head over a byte range
 //
 // Every read either succeeds and advances past what it read, or fails and
-// returns nothing. A failed read may leave the cursor anywhere in the input,
-// so a caller stops reading after the first failure.
+// returns nothing. A failed read may leave the cursor anywhere in the
+// input, so a caller stops reading after the first failure.
 
 class cursor final {
  public:
@@ -1022,37 +1012,24 @@ inline bool is_default_value(const string_view value) noexcept {
   return value.empty();
 }
 
-// lazy: an undecoded submessage
+// Selects a generated message type's `parse()` overload, which is found by
+// argument-dependent lookup in the message's namespace.
+template <class M>
+class type_tag final {};
+
+// An undecoded submessage
+//
+// Call `get()` to decode the submessage when needed.
 //
 // A message type cannot contain itself by value, and protobuf definitions are
-// freely recursive (`TestAllTypesProto3.NestedMessage` has a field of type
-// `TestAllTypesProto3`). Stock protobuf solves this with heap-allocated
+// freely recursive (`TestAllTypesProto3.NestedMessage` has a field of
+// type `TestAllTypesProto3`). Stock protobuf solves this with heap-allocated
 // children, which is exactly what this library exists to avoid.
 //
 // Instead a submessage field holds only the view of its own encoded bytes.
 // `lazy<M>` is therefore the same size regardless of `M`, which breaks the
 // recursion, and it is also the laziest possible representation: a nested
 // message costs nothing until the caller asks for it.
-//
-// Merging
-//
-// The wire format permits a *singular* message field to appear more than once,
-// in which case the occurrences merge (scalars last-wins, repeated fields
-// concatenate, submessages merge recursively). Merging in memory would mean
-// allocating somewhere to hold the combined result, so instead a singular
-// message field remembers where to find all of its occurrences.
-//
-// `get()` decodes the final occurrence, which is the one that wins for every
-// scalar. If a field may legitimately arrive split across occurrences and you
-// need the merged view, decode each occurrence from `for_each_occurrence` in
-// turn, with internal_decode() at depth(): applying them in order gives the
-// merged result.
-
-// Selects a generated message type's `parse()` overload, which is found by
-// argument-dependent lookup in the message's namespace.
-template <class M>
-class type_tag final {};
-
 template <class M>
 class lazy final {
  public:
@@ -1098,6 +1075,9 @@ class lazy final {
   // Decodes and validates the submessage. Cheap enough to call repeatedly,
   // but each call re-walks the submessage, so hold on to the result if you
   // need it twice.
+  //
+  // Returns an `expected<M>` containing either the decoded submessage, or an error if
+  // decoding fails.
   expected<M> get() const noexcept {
     return parse(type_tag<M>{}, bytes_, depth_);
   }
@@ -1106,9 +1086,24 @@ class lazy final {
   // Calls `f(string_view body)` once per occurrence, in wire order. Decode
   // each body with `internal_decode<M>(body, depth())`, so that it counts
   // towards the recursion limit at its real depth.
+  //
   // Stops and returns false as soon as `f` does. For a field that occurred
   // once, which is the usual case, this calls `f` directly; only a field that
   // occurred more than once walks the span of the message holding them.
+  //
+  // Merging
+  //
+  // The wire format permits a *singular* message field to appear more than
+  // once, in which case the occurrences merge (scalars last-wins, repeated fields
+  // concatenate, submessages merge recursively). Merging in memory would mean
+  // allocating somewhere to hold the combined result, so instead a singular
+  // message field remembers where to find all of its occurrences.
+  //
+  // `get()` decodes the final occurrence, which is the one that wins for every
+  // scalar. If a field may legitimately arrive split across occurrences and you
+  // need the merged view, decode each occurrence from `for_each_occurrence` in
+  // turn, with internal_decode() at depth(): applying them in order gives the
+  // merged result.
   template <class F>
   bool for_each_occurrence(F&& f) const {
     bool keep_going{true};
@@ -1316,7 +1311,7 @@ using double_ = fixed64<double, &bits_to_double, &double_to_bits>;
 //
 // Wolaz treats every enum as open, including proto2 closed enums: any value
 // on the wire is returned as is, even one no enumerator has (deviation from
-// A7-2-1, see runtime/README.md). Stock protobuf instead diverts an
+// A7-2-1). Stock protobuf instead diverts an
 // unrecognised value of a closed enum into its unknown-field set. Use the
 // generated `<Enum>_IsValid()` to tell the two cases apart.
 template <class E>
@@ -1637,7 +1632,11 @@ class subrange_iterator final {
 };
 
 
-// subrange: a lazy view of one repeated field
+// A lazy view of one decoding repeated field
+//
+// Similar to https://en.cppreference.com/cpp/ranges/subrange
+//
+// Provides `begin()` and `end()` forward-iterators for reading the repeated field.
 //
 // Holds only the enclosing message's bytes and a field number. Protobuf allows
 // the elements of a repeated field to be interleaved with other fields, and a
@@ -1842,7 +1841,9 @@ using is_invocable_r = invocable_r<void, R, F, Args...>;
 
 }  // namespace detail
 
-// function_ref
+// Wolaz C++14 function_ref
+//
+// Similar to https://en.cppreference.com/cpp/utility/functional/function_ref
 //
 // A non-owning, type-erased reference to a callable, like C++26
 // std::function_ref. It holds a pointer to the callable and a pointer to a
@@ -1853,12 +1854,22 @@ using is_invocable_r = invocable_r<void, R, F, Args...>;
 // lambda written as an argument, is valid until the end of the full
 // expression that created the temporary. The callable is called as const, so
 // a `mutable` lambda is not accepted.
-//
-// Recovering the callable's type from the stored pointer is a cast from
-// `const void*` (deviation from M5-2-8, see runtime/README.md).
 template <class Signature>
 class function_ref;
 
+// Wolaz C++14 function_ref
+//
+// Similar to https://en.cppreference.com/cpp/utility/functional/function_ref
+//
+// A non-owning, type-erased reference to a callable, like C++26
+// std::function_ref. It holds a pointer to the callable and a pointer to a
+// function that calls it, so it never allocates, and it is trivially
+// copyable whatever it refers to.
+//
+// It does not keep the callable alive. One made from a temporary, such as a
+// lambda written as an argument, is valid until the end of the full
+// expression that created the temporary. The callable is called as const, so
+// a `mutable` lambda is not accepted.
 template <class R, class... Args>
 class function_ref<R(Args...)> final {
  public:
@@ -1889,6 +1900,8 @@ class function_ref<R(Args...)> final {
   template <class F>
   static R call_object(const void* const object, const function_pointer,
                        Args... args) {
+    // Recovering the callable's type from the stored pointer is a cast from
+    // `const void*` (deviation from M5-2-8).
     return (*static_cast<const F*>(object))(std::forward<Args>(args)...);
   }
   static R call_function(const void* const, const function_pointer f,

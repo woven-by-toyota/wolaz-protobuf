@@ -3,9 +3,6 @@
 Wolaz testees for
 [Google conformance runner](https://github.com/protocolbuffers/protobuf/tree/main/conformance).
 
-```sh
-bazel test //conformance:conformance_test --cache_test_results=no --test_output=all
-```
 
 ## Current result
 
@@ -35,14 +32,70 @@ prints a summary for each:
 Verified with protobuf v36.2, and again with the testee built under
 AddressSanitizer and UndefinedBehaviorSanitizer.
 
+## Bazel
+
+```sh
+bazel test //conformance:conformance_test --test_output=all
+```
+
+```sh
+bazel test //conformance:conformance_encode_test --test_output=all
+```
+
+The first runs the suite against `wolaz_conformer`, which encodes its
+responses with stock protobuf; the second against `wolaz_encode_conformer`,
+which encodes them with wolaz. See `conformance/README.md`.
+
+These use protobuf's own `conformance_test` macro. Its runner script always
+passes `--enforce_recommended`, and the target adds
+`--maximum_edition 2023` and `--failure_list conformance/failure_list_wolaz.txt`.
+
+Bazel caches test results. To force the suite to run again with nothing
+changed:
+
+```sh
+bazel test --cache_test_results=no //conformance:conformance_test
+```
+
+### By hand
+
+Build the runner and the testee, then run the runner directly. This prints the
+per-test failure details that Bazel keeps in the log.
+
+```sh
+bazel build @com_google_protobuf//conformance:conformance_test_runner //conformance:wolaz_conformer
+```
+
+```sh
+bazel-bin/external/protobuf+/conformance/conformance_test_runner \
+    --enforce_recommended \
+    --maximum_edition 2023 \
+    --failure_list conformance/failure_list_wolaz.txt \
+    bazel-bin/conformance/wolaz_conformer
+```
+
+Drop `--failure_list` to see the seventeen known failures reported as unexpected.
+
+Other useful runner flags:
+
+| Flag | Effect |
+|---|---|
+| `--test <name>` | run a single test, e.g. `--test Required.Proto3.ProtobufInput.ValidDataOneof.MESSAGE.Merge.ProtobufOutput` |
+| `--debug` | print each request and response for the tests that run |
+| `--output_dir <dir>` | where to write `failing_tests.txt`, the list of failing test names |
+
+Without `--output_dir`, the runner tries to write `/failing_tests.txt` and
+reports `Failed to open file`. That message is harmless, but pass
+`--output_dir .` if you want the list.
+
 ## Two testees
 
 There are two testees, each run through the whole suite:
 
-| Target | Testee | Response encoded by | Failure list |
-|---|---|---|---|
-| `//conformance:conformance_test` | `wolaz_conformer` | stock protobuf | `failure_list_wolaz.txt` |
-| `//conformance:conformance_encode_test` | `wolaz_encode_conformer` | wolaz | `failure_list_wolaz_encode.txt` |
+| Target | Testee | Request decoded by | Response encoded by | Failure list |
+|---|---|---|---|---|
+| `//conformance:conformance_test` | `wolaz_conformer` | wolaz | stock protobuf | `failure_list_wolaz.txt` |
+| `//conformance:conformance_encode_test` | `wolaz_encode_conformer` | wolaz | wolaz | `failure_list_wolaz_encode.txt` |
 
 `wolaz_conformer` checks the decoder alone. `wolaz_encode_conformer` checks
 the decoder and encoder together: it decodes with wolaz and writes every
@@ -62,8 +115,6 @@ per occurrence, in wire order. That is equivalent, since a parser merges them
 back, and passes the tests that compare parsed messages, but not the two
 (`ValidDataOneofBinary.MESSAGE.Merge` and `.MultipleValuesForSameField`, in
 four syntaxes) that compare bytes.
-
-The rest of this page describes `wolaz_conformer`.
 
 ## How a test is answered
 
@@ -175,3 +226,22 @@ directly never have merged messages and interleaved fields. If you expect
 to decode messages which were constructed by concatenation, rather than
 directly, then stock protobuf may be faster (this is unmeasured).
 
+## Stock Protobuf
+
+For comparison, protobuf's own C++ implementation running the same suite, with
+protobuf's own failure lists:
+
+```sh
+bazel build @com_google_protobuf//conformance:conformance_test_runner @com_google_protobuf//conformance:conformance_cpp
+```
+
+```sh
+bazel-bin/external/protobuf+/conformance/conformance_test_runner \
+    --enforce_recommended --maximum_edition 2023 \
+    --failure_list "$(bazel info output_base)/external/protobuf+/conformance/failure_list_cpp.txt" \
+    --text_format_failure_list "$(bazel info output_base)/external/protobuf+/conformance/text_format_failure_list_cpp.txt" \
+    bazel-bin/external/protobuf+/conformance/conformance_cpp
+```
+
+That reports 5545 successes and 104 expected failures. It runs the JSON and
+text-format tests that wolaz skips.

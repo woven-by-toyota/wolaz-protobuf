@@ -238,7 +238,7 @@ writes a record of its own.
 `f(range)` takes any range with `begin()` and `end()` whose elements convert
 to the field's type: a container, a `{...}` list, or a view. When the values
 need filtering or converting first, pass a `wolaz::filter_transform(range, fn)`
-view rather than building a temporary container. `f` takes a const reference
+view rather than building a temporary container. `fn` takes a const reference
 to an input element and returns a `wolaz::optional` of the field's type, an
 empty result skips the element:
 

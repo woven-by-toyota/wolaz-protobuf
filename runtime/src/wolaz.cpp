@@ -3,6 +3,8 @@
 // These live out of line so that they are compiled once instead of in every
 // translation unit that includes a generated header. The readers that every
 // decode spends its time in are inline in wolaz.hpp instead.
+//
+// Deviations from the AUTOSAR C++14 guidelines are noted in comments.
 
 #include "wolaz.hpp"
 

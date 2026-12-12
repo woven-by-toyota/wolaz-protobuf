@@ -135,3 +135,37 @@ neither downloads nor builds them.
 
 `protoc-gen-wolaz-bench` handles only what the fleetbench messages use, and
 reports anything else, such as oneofs, maps and groups, as an error.
+
+## Encoding Benchmark Notes
+
+The encoding benchmark runner populates a Stock Google message datastructure, and then starts the clock for encoding
+that datastructure to the buffer. Stock and Wolaz both walk this datastructure and write it to the buffer.
+
+This is not really a good measurement to compare Stock against Wolaz, because in a real application Wolaz
+skips the step of populating a Stock Google message datastructure. A Wolaz app would walk the app's native datastructure
+and write directly to the buffer, with no intermediate message datastructure.
+
+```mermaid
+block-beta
+  %% A grid of six columns: each `space` is an empty cell, so the boxes of each
+  %% kind line up in a column whichever renderer draws it.
+  columns 6
+  t3["Stock<br/>Fleetbench<br/>workflow"] space:2 pb3["Google<br/>Protobuf<br/>datastructures"] space buf3["output buffer"]
+  t4["Wolaz<br/>Fleetbench<br/>workflow"] space:2 pb4["Google<br/>Protobuf<br/>datastructures"] space buf4["output buffer"]
+  t1["Stock<br/>production<br/>workflow"] app1["App<br/>native<br/>datastructures"] space pb1["Google<br/>Protobuf<br/>datastructures"] space buf1["output buffer"]
+  t2["Wolaz<br/>production<br/>workflow"] app2["App<br/>native<br/>datastructures"] space:3 buf2["output buffer"]
+
+  pb3 -- "encode to" --> buf3
+  pb4 -- "encode to" --> buf4
+  app1 -. "copy to<br>(not measured<br>by Fleetbench)" .-> pb1
+  pb1 -- "encode to" --> buf1
+  app2 -- "encode to" --> buf2
+
+  classDef title fill:none,stroke:none,font-weight:bold
+  class t1,t2,t3,t4 title
+```
+
+## Decoding Benchmark Notes
+
+The Wolaz decoding benchmark testee `Walk()`s the entire message, instantiating every nested message `struct` and
+dereferencing the iterator for every repeated field.

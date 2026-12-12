@@ -3,12 +3,15 @@
 Wolaz builds with [Bazel](https://bazel.build/), using the same layout and
 conventions as Google's protobuf repository.
 
+For each message, Wolaz generates a decoding C++ struct type and an encoding C++ class type.
+In stock Protobuf, only one class type is generated and it can be used for both decoding and encoding.
+
 ## Project Goals
 
 Wolaz can encode and decode Protobuf with zero dynamic allocation, and
 constant-size stack allocation.
 
-“constant-size stack allocation” means that when Wolaz decodes a message
+“Constant-size stack allocation” means that when Wolaz decodes a message
 type `M`, it will always use the same amount of stack memory, independent
 of the wire-encoded byte-length of `M`. And same for encoding.
 
@@ -16,7 +19,7 @@ Wolaz user-facing API is strongly type-safe. User mistakes tend to cause
 compile-time type errors instead of encoding and decoding errors.
 
 Wolaz user-facing API is wieldy. It is as easy to use the Wolaz lazy views of
-message data as it is to use the dynamically allocated message data of stock
+message data as it is to use the dynamically allocated message objects of stock
 Protobuf.
 
 ## Requirements
@@ -32,12 +35,25 @@ Everything else — protobuf 36.2, `protoc`, abseil, the conformance test
 runner — comes from the Bazel Central Registry and is built from source by
 Bazel. Nothing needs to be installed system-wide.
 
-```sh
-bazel --version        # bazel 8.8.1
-```
-
 The first build compiles protobuf and abseil and takes a few minutes. Later
 builds are incremental.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `MODULE.bazel` | module dependencies (protobuf, abseil, rules_cc, …) |
+| `.bazelrc` | C++17 default, sanitizer and `noconformance` configs |
+| `.bazelversion` | the Bazel release bazelisk uses |
+| `BUILD.bazel` | `refresh_compile_commands` |
+| `bazel/` | `wolaz_proto_library`, the aspect behind it, shared copts |
+| `runtime/` | the library users include; see `runtime/README.md` |
+| `runtime/test/` | `runtime_test` |
+| `test/` | `example_test`, `road_testwork_decode`, `road_testwork_encode` and `cpp14_test`, with the `.proto` files they use |
+| `docs/` | user documentation: `ENCODE.md` |
+| `plugin/` | `protoc-gen-wolaz` and its `proto_lang_toolchain`; see `plugin/README.md` |
+| `conformance/` | the two conformance testees and their failure lists; see `conformance/README.md` |
+| `benchmark/` | encode and decode benchmarks against stock protobuf; see `benchmark/README.md` |
 
 ## Build
 
@@ -85,138 +101,25 @@ bazel build --config=opt //...
 bazel build --config=dbg //...
 ```
 
-## Test
+## Inspecting the build
 
-All tests, including the conformance suite:
-
-```sh
-bazel test //...
-```
-
-| Test | What it covers |
-|---|---|
-| `//runtime/test:runtime_test` | the wire-format layer on its own, reading and writing |
-| `//test:example_test` | the generated decode API: messages encoded by stock protobuf, decoded by wolaz |
-| `//test:road_testwork_decode` | `test/road_testwork.proto`: encoded by stock protobuf, decoded by wolaz and by stock protobuf |
-| `//test:road_testwork_encode` | `test/road_testwork.proto`: encoded by wolaz, decoded by stock protobuf |
-| `//test:cpp14_test` | the runtime and generated code compiled as C++14 with `-pedantic-errors`, decoding hand-written bytes and encoding them again |
-| `//conformance:conformance_test` | Google's protobuf conformance suite, decoding with wolaz and encoding with stock protobuf |
-| `//conformance:conformance_encode_test` | the same suite, decoding and encoding with wolaz |
-
-The unit tests only:
+All targets:
 
 ```sh
-bazel test //runtime/test:all //test:all
+bazel query //...
 ```
 
-Everything except the conformance suite, which is the slowest target on a cold
-build because it compiles the conformance runner from source:
+What the conformer pulls in:
 
 ```sh
-bazel test --config=noconformance //...
+bazel query 'deps(//conformance:wolaz_conformer)'
 ```
 
-Test output is shown automatically when a test fails (`--test_output=errors`
-is set in `.bazelrc`). To see it for passing tests too:
+The protoc-gen-wolaz invocations:
 
 ```sh
-bazel test --test_output=all //runtime/test:all //test:all
+bazel aquery 'mnemonic(GenWolazProto, deps(//conformance:wolaz_conformer))'
 ```
-
-## Conformance
-
-### Through Bazel
-
-```sh
-bazel test //conformance:conformance_test
-```
-
-```sh
-bazel test //conformance:conformance_encode_test
-```
-
-The first runs the suite against `wolaz_conformer`, which encodes its
-responses with stock protobuf; the second against `wolaz_encode_conformer`,
-which encodes them with wolaz. See `conformance/README.md`.
-
-These use protobuf's own `conformance_test` macro. Its runner script always
-passes `--enforce_recommended`, and the target adds
-`--maximum_edition 2023` and `--failure_list conformance/failure_list_wolaz.txt`.
-
-Bazel only prints PASSED or FAILED. The suite's own summary is in the test log:
-
-```sh
-grep "CONFORMANCE SUITE" bazel-testlogs/conformance/conformance_test/test.log
-```
-
-Expected:
-
-```
-CONFORMANCE SUITE PASSED: 2816 successes, 2816 skipped, 17 expected failures, 0 unexpected failures.
-CONFORMANCE SUITE PASSED: 0 successes, 909 skipped, 0 expected failures, 0 unexpected failures.
-```
-
-The first line is the binary and JSON suite; the second is the text-format
-suite, which wolaz skips entirely. See `conformance/README.md` for how the
-testee works (wolaz decodes, stock protobuf encodes the response), what is
-skipped, and why the seventeen expected failures fail: wolaz does not preserve
-unknown fields, and has no extensions.
-
-Bazel caches test results. To force the suite to run again with nothing
-changed:
-
-```sh
-bazel test --cache_test_results=no //conformance:conformance_test
-```
-
-### By hand
-
-Build the runner and the testee, then run the runner directly. This prints the
-per-test failure details that Bazel keeps in the log.
-
-```sh
-bazel build @com_google_protobuf//conformance:conformance_test_runner //conformance:wolaz_conformer
-```
-
-```sh
-bazel-bin/external/protobuf+/conformance/conformance_test_runner \
-    --enforce_recommended \
-    --maximum_edition 2023 \
-    --failure_list conformance/failure_list_wolaz.txt \
-    bazel-bin/conformance/wolaz_conformer
-```
-
-Drop `--failure_list` to see the seventeen known failures reported as unexpected.
-
-Other useful runner flags:
-
-| Flag | Effect |
-|---|---|
-| `--test <name>` | run a single test, e.g. `--test Required.Proto3.ProtobufInput.ValidDataOneof.MESSAGE.Merge.ProtobufOutput` |
-| `--debug` | print each request and response for the tests that run |
-| `--output_dir <dir>` | where to write `failing_tests.txt`, the list of failing test names |
-
-Without `--output_dir`, the runner tries to write `/failing_tests.txt` and
-reports `Failed to open file`. That message is harmless, but pass
-`--output_dir .` if you want the list.
-
-For comparison, protobuf's own C++ implementation running the same suite, with
-protobuf's own failure lists:
-
-```sh
-bazel build @com_google_protobuf//conformance:conformance_test_runner @com_google_protobuf//conformance:conformance_cpp
-```
-
-```sh
-bazel-bin/external/protobuf+/conformance/conformance_test_runner \
-    --enforce_recommended --maximum_edition 2023 \
-    --failure_list "$(bazel info output_base)/external/protobuf+/conformance/failure_list_cpp.txt" \
-    --text_format_failure_list "$(bazel info output_base)/external/protobuf+/conformance/text_format_failure_list_cpp.txt" \
-    bazel-bin/external/protobuf+/conformance/conformance_cpp
-```
-
-That reports 5545 successes and 104 expected failures. It runs the JSON and
-text-format tests that wolaz skips.
 
 ## Warnings
 
@@ -288,123 +191,121 @@ Re-run the refresh whenever you add files or change `deps`.
 cannot handle the header-only syntax-check actions it creates. This only skips
 those extra checks; it does not change what is compiled.
 
-## Generating code
 
-### In a Bazel build
+## Decoder Design
 
-```python
-load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
-load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
-load("//bazel:wolaz_proto_library.bzl", "wolaz_proto_library")
+One struct per message, `decode::M`, in a namespace `decode` nested inside the
+namespace named by the proto package.
+See [docs/DECODE.md](../docs/DECODE.md).
+It is a constant-size aggregate of
+lazily-borrowed field views, with only public data members. A free function
+`parse(wolaz::type_tag<M>, bytes, depth)` in the same namespace fills it from
+a buffer; call it through `wolaz::decode<M>()` or `wolaz::lazy<M>::get()`,
+which find it by argument-dependent lookup.
 
-proto_library(
-    name = "msample_proto",
-    srcs = ["msample.proto"],
-)
+Enums are generated into the same `decode` namespace. Stock protobuf generates
+into the package namespace itself, so a wolaz header and a stock protobuf
+header for the same `.proto` can be included in one translation unit.
 
-wolaz_proto_library(
-    name = "msample_wolaz_proto",
-    deps = [":msample_proto"],
-)
-
-cc_binary(
-    name = "app",
-    srcs = ["app.cc"],
-    deps = [":msample_wolaz_proto"],  # generated headers and the runtime
-)
-```
-
-`wolaz_proto_library` provides a `CcInfo`, so a `cc_library` or `cc_binary`
-can depend on it directly and gets both the generated headers and
-`//runtime:wolaz`. Headers are generated for every proto in the transitive
-closure of `deps`, because each generated header includes the generated headers
-of its imports.
-
-The rule wraps an aspect, the same structure protobuf uses for
-`upb_proto_library`; see `bazel/private/wolaz_proto_library_internal.bzl`.
-
-To see the headers generated for a target:
-
-```sh
-bazel build //test:example_wolaz_proto
-```
-
-```sh
-cat bazel-bin/test/example.wolaz.hpp
-```
-
-### With protoc by hand
-
-```sh
-bazel build @com_google_protobuf//:protoc //plugin:protoc-gen-wolaz
-```
-
-```sh
-bazel-bin/external/protobuf+/protoc \
-    --plugin=protoc-gen-wolaz=bazel-bin/plugin/protoc-gen-wolaz \
-    -I"$(bazel info output_base)/external/protobuf+/src" \
-    --wolaz_out=/tmp/out \
-    google/protobuf/timestamp.proto
-```
-
-The `-I` path is where Bazel keeps protobuf's sources, including the
-well-known types. `protoc` only generates code for the files named on the
-command line, so list every transitive import as well. The Bazel rule handles
-this for you.
-
-## Inspecting the build
-
-All targets:
-
-```sh
-bazel query //...
-```
-
-What the conformer pulls in:
-
-```sh
-bazel query 'deps(//conformance:wolaz_conformer)'
-```
-
-The protoc-gen-wolaz invocations:
-
-```sh
-bazel aquery 'mnemonic(GenWolazProto, deps(//conformance:wolaz_conformer))'
-```
-
-## Cleaning
-
-Remove build outputs:
-
-```sh
-bazel clean
-```
-
-Also remove fetched dependencies:
-
-```sh
-bazel clean --expunge
-```
-
-## Layout
-
-| Path | Contents |
+| proto | `decode::M` member |
 |---|---|
-| `MODULE.bazel` | module dependencies (protobuf, abseil, rules_cc, …) |
-| `.bazelrc` | C++17 default, sanitizer and `noconformance` configs |
-| `.bazelversion` | the Bazel release bazelisk uses |
-| `BUILD.bazel` | `refresh_compile_commands` |
-| `bazel/` | `wolaz_proto_library`, the aspect behind it, shared copts |
-| `runtime/` | the library users include; see `runtime/README.md` |
-| `runtime/test/` | `runtime_test` |
-| `test/` | `example_test`, `road_testwork_decode`, `road_testwork_encode` and `cpp14_test`, with the `.proto` files they use |
-| `docs/` | user documentation: `ENCODE.md` |
-| `plugin/` | `protoc-gen-wolaz` and its `proto_lang_toolchain`; see `plugin/README.md` |
-| `conformance/` | the two conformance testees and their failure lists; see `conformance/README.md` |
-| `benchmark/` | encode and decode benchmarks against stock protobuf; see `benchmark/README.md` |
+| singular scalar | `wolaz::optional<T>` |
+| `string` / `bytes` | `wolaz::optional<wolaz::string_view>` |
+| singular message | `wolaz::lazy<decode::Sub>` |
+| repeated scalar | `wolaz::subrange<codec>` |
+| repeated message | `wolaz::subrange<codec::message_<...>>` |
+| `map<K, V>` | `subrange` of the entry type |
+| enum | `decode::E`, an `enum class : std::int32_t` |
+| oneof | one member per alternative, plus `<oneof> <oneof>_case`, where `<oneof>` is a nested `enum class` |
 
+Nested types are flattened with `_` (`Outer.Inner` becomes `Outer_Inner`) so
+that every generated struct is forward-declarable, which recursive definitions
+require. A singular message field is a `wolaz::lazy<M>`, which is the same size
+whatever `M` is — that is what lets `TestAllTypesProto3.NestedMessage` hold a
+`TestAllTypesProto3` without anything being allocated.
 
-## Notes on Decoding
+### Limitations
+
+- No extensions. Extension fields are skipped like any other unknown field.
+
+### Decisions worth knowing about
+
+**Presence.** Every singular field is a `wolaz::optional` (or a `lazy`, which
+also knows whether it is set), so you can tell "absent" from "present with the
+default value" for fields with explicit presence. For an implicit-presence
+field (proto3 singular), the encoder omits the default value, so it decodes as
+absent.
+
+**Oneofs.** Protobuf resolves a oneof by *wire* order: the last member on the
+wire wins, which is not necessarily the one with the highest field number. So
+`parse()` records the winner in `<oneof>_case`. Use that, not which members
+happen to be set, to tell which one applies.
+
+The type of `<oneof>_case` is an `enum class` nested in the message struct and
+named after the oneof. It has one enumerator per member, named like the member
+field and valued by its field number, plus `NOT_SET = 0`:
+
+```c++
+struct RoadPart {
+  // uint64 id = 1;
+  ::wolaz::optional<std::uint64_t> id{};
+
+  // RoadLane lane = 2;
+  ::wolaz::lazy<::decode::RoadLane> lane{};
+
+  // RoadStop stop = 3;
+  ::wolaz::lazy<::decode::RoadStop> stop{};
+
+  // Which member of oneof `part` was set: the last one on the wire.
+  enum class part : std::uint32_t {
+    NOT_SET = 0U,
+    lane = 2U,
+    stop = 3U,
+  };
+  part part_case{part::NOT_SET};
+};
+```
+
+protoc rejects a oneof that shares a name with a field, so the enum's name
+never collides with a member. If a oneof member is itself called `NOT_SET`, the
+"none" enumerator becomes `NOT_SET1`.
+
+**Names.** Field, oneof and enum value names are kept as written, except
+where C++ would not allow them. C++ reserves identifiers that begin with an
+underscore or contain two in a row, so leading underscores are dropped and
+runs of underscores collapsed: `_field_name3` becomes `field_name3` and
+`field__name4_` becomes `field_name4_`. A C++ keyword gets a trailing
+underscore. If a changed name collides with another name in the same scope,
+it gets a numeric suffix; names that needed no change never do.
+
+**UTF-8 in `string` fields** is checked only where Protobuf requires it:
+always in proto3, never in proto2, and in editions unless the field or file
+sets `features.utf8_validation = NONE` (the edition 2023 default is `VERIFY`).
+`FieldDescriptor::requires_utf8_validation()` decides. A field that is
+checked fails to decode with `wolaz::err::invalid_utf8`; one that is not
+decodes like `bytes`, and its C++ type is the same either way,
+`wolaz::optional<wolaz::string_view>`.
+
+**Enums are treated as open**, including proto2 closed enums: any value on the
+wire is returned as is. Stock protobuf diverts an unrecognised value of a
+closed enum into its unknown-field set instead. Use the generated
+`<Enum>_IsValid()` to tell the cases apart.
+
+**Unknown fields are skipped.** A field number the message does not declare is
+stepped over during decoding and not stored, because keeping a variable number
+of them would mean allocating. It cannot be inspected afterwards.
+
+**Validation is per level, materialisation is lazy.** `parse()` makes a
+single pass that fills the singular fields and validates everything else in
+the message, including each element of every repeated field, so malformed
+input at that level is reported by `parse()` rather than in the middle of an
+iteration. A submessage is only checked for being a well-formed record: its
+contents are validated when `lazy::get()` decodes it. So `parse()` never calls
+another `parse()`, and decoding is free of recursion. Nothing is stored for
+repeated or nested fields; the `subrange` and `lazy` handles re-read them on
+demand. While walking, `parse()` notes where each such field's records are,
+so a handle reads only that span of the message, and `subrange::size()` is
+O(1). See [DEVELOPMENT.md](../docs/DEVELOPMENT.md#how-fields-are-found).
 
 ### How fields are found
 
@@ -481,7 +382,12 @@ but a wire type the field cannot have, such as `I32` for an `int32` field, is
 treated by `parse()` like an undeclared field: it is skipped and not counted.
 The subrange iterator and `for_each_occurrence` skip it too.
 
-## Notes on Encoding
+## Encoder Design
+
+One encoder class per message, `encode::M`, in a namespace `encode`
+next to `decode`. It has one method per field, which writes that field into
+the caller's buffer; nested messages are written through callbacks that take
+the submessage's encoder. See [docs/ENCODE.md](../docs/ENCODE.md).
 
 The encoder in the builder style below: generated
 `encode::M` classes, `wolaz::encode()`, and the guess-and-`memmove`
@@ -491,12 +397,14 @@ on the stack for `wolaz::encode()`, or owned by the caller for
 [docs/ENCODE.md](docs/ENCODE.md) for how to use it. The notes below are the
 design discussion that led to it.
 
-For each message, Wolaz generates a decoding C++ struct type and an encoding C++ class type.
-In stock Protobuf, only one class type is generated and it can be used for both decoding and encoding.
+### Limitations
+
+- Encoders do not check that `required` fields are set, or that `string`
+  fields are valid UTF-8, as stock protobuf's encoder does not.
+
+### Repeated Fields Design Discussion
 
 From the example `road_testwork.proto`, 
-
-### Repeated Fields
 
 1. We want to declaratively specify the data.
 
@@ -612,7 +520,15 @@ The stock Go implementation does something like this.
 https://protobuf.dev/reference/go/size/#non-minimal
 
 Another possible approach for LEN types is that we could add byte-length user
-hints to the public user API.
+hints to the public user API, or to `internal_encode()`.
+
+## gRPC
+
+The [**gRPC**](https://protobuf.dev/programming-guides/proto3/#services)
+system allocates dynamic memory for the HTTP/2 sessions and everything,
+so maybe there is no point in making Wolaz generate C++ for gRPC?
+Anyone who is using gRPC can just use stock Protobuf.
+
 
 ## AUTOSAR C++14
 
