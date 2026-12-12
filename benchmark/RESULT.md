@@ -8,24 +8,24 @@ difference from `Stock` for encode and from `StockHeap` for decode. Messages and
 fleetbench v2.1's protobuf workload. Each value is the median of 5 repetitions.
 
 - CPU: Intel(R) Xeon(R) Platinum 8259CL CPU @ 2.50GHz
-- 16 CPUs at 3,100 MHz
+- 16 CPUs at 3,099 MHz
 - Caches: L1 data 32 KiB (×8), L1 instruction 32 KiB (×8), L2 unified 1 MiB (×8), L3 unified 35 MiB (×1)
-- Date: 2026-12-12T04:21:07+00:00
+- Date: 2026-12-12T06:18:20+00:00
 
 ## Encode
 
 | Message | `Stock` | `Wolaz` |
 |---|---:|---:|
-| Message0 | 2,566 | 1,155 (−55%) |
-| Message1 | 1,787 | 849 (−52%) |
-| Message2 | 397 | 312 (−21%) |
-| Message3 | 616 | 363 (−41%) |
-| Message4 | 1,412 | 747 (−47%) |
-| Message5 | 1,568 | 426 (−73%) |
-| Message6 | 533 | 369 (−31%) |
-| Message7 | 1,564 | 1,085 (−31%) |
-| Message8 | 1,610 | 966 (−40%) |
-| Message9 | 425 | 338 (−20%) |
+| Message0 | 2,508 | 1,129 (−55%) |
+| Message1 | 1,748 | 830 (−53%) |
+| Message2 | 389 | 281 (−28%) |
+| Message3 | 650 | 429 (−34%) |
+| Message4 | 1,425 | 713 (−50%) |
+| Message5 | 1,552 | 469 (−70%) |
+| Message6 | 515 | 350 (−32%) |
+| Message7 | 1,542 | 1,015 (−34%) |
+| Message8 | 1,594 | 925 (−42%) |
+| Message9 | 414 | 307 (−26%) |
 
 ![Encode Message0](charts/encode-message0.svg)
 ![Encode Message1](charts/encode-message1.svg)
@@ -42,16 +42,16 @@ fleetbench v2.1's protobuf workload. Each value is the median of 5 repetitions.
 
 | Message | `StockHeap` | `StockArena` | `StockReused` | `Wolaz` |
 |---|---:|---:|---:|---:|
-| Message0 | 277 | 465 (+68%) | 686 (+147%) | 451 (+63%) |
-| Message1 | 229 | 324 (+41%) | 406 (+77%) | 308 (+34%) |
-| Message2 | 90 | 130 (+44%) | 224 (+148%) | 68 (−24%) |
-| Message3 | 278 | 361 (+30%) | 461 (+66%) | 98 (−65%) |
-| Message4 | 280 | 349 (+25%) | 536 (+91%) | 259 (−8%) |
-| Message5 | 388 | 558 (+44%) | 898 (+132%) | 182 (−53%) |
-| Message6 | 133 | 198 (+49%) | 338 (+154%) | 99 (−25%) |
-| Message7 | 212 | 427 (+101%) | 716 (+237%) | 304 (+43%) |
-| Message8 | 383 | 473 (+23%) | 838 (+119%) | 318 (−17%) |
-| Message9 | 105 | 133 (+27%) | 242 (+132%) | 82 (−22%) |
+| Message0 | 275 | 450 (+64%) | 652 (+137%) | 628 (+129%) |
+| Message1 | 225 | 318 (+41%) | 390 (+73%) | 495 (+120%) |
+| Message2 | 87 | 130 (+50%) | 229 (+165%) | 148 (+70%) |
+| Message3 | 269 | 337 (+25%) | 438 (+63%) | 140 (−48%) |
+| Message4 | 268 | 351 (+31%) | 527 (+97%) | 513 (+92%) |
+| Message5 | 393 | 551 (+40%) | 877 (+123%) | 344 (−12%) |
+| Message6 | 129 | 196 (+51%) | 348 (+169%) | 223 (+72%) |
+| Message7 | 213 | 419 (+97%) | 725 (+240%) | 645 (+203%) |
+| Message8 | 373 | 458 (+23%) | 828 (+122%) | 669 (+80%) |
+| Message9 | 103 | 133 (+29%) | 247 (+139%) | 166 (+61%) |
 
 ![Decode Message0](charts/decode-message0.svg)
 ![Decode Message1](charts/decode-message1.svg)

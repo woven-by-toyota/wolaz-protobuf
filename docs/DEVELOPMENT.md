@@ -443,6 +443,12 @@ or submessage field, which records:
 - how many elements they held: one per unpacked record, and the count of
   each packed run, which `wolaz::count_packed` finds while validating the run.
 
+`count_packed` validates a packed run without decoding its elements. A run
+of fixed-width elements is valid exactly when its length is a multiple of 4
+or 8, so that check is O(1). A run of varints is checked, and counted, from
+each byte's continuation bit, in a loop with no branches on the data. The
+elements are decoded later, once, if the caller iterates the field.
+
 These are four `std::size_t` values on the stack of `parse()`, so nothing is
 allocated. After the walk, `parse()` builds each field from its span:
 

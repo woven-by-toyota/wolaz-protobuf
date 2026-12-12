@@ -26,15 +26,15 @@
   <text x="612.0" y="190" text-anchor="middle" class="axis">800</text>
   <text x="372" y="206" text-anchor="middle" class="axis">MiB/s</text>
   <text x="120" y="74.0" text-anchor="end" class="label">StockHeap</text>
-  <rect x="132" y="58" width="166.4" height="24" rx="2" fill="#AAAAAA"/>
-  <text x="303.4" y="74.0" class="value">277</text>
+  <rect x="132" y="58" width="164.8" height="24" rx="2" fill="#AAAAAA"/>
+  <text x="301.8" y="74.0" class="value">275</text>
   <text x="120" y="104.0" text-anchor="end" class="label">StockArena</text>
-  <rect x="132" y="88" width="279.0" height="24" rx="2" fill="#6F7278"/>
-  <text x="416.0" y="104.0" class="value">465</text>
+  <rect x="132" y="88" width="270.3" height="24" rx="2" fill="#6F7278"/>
+  <text x="407.3" y="104.0" class="value">450</text>
   <text x="120" y="134.0" text-anchor="end" class="label">StockReused</text>
-  <rect x="132" y="118" width="411.7" height="24" rx="2" fill="#414449"/>
-  <text x="548.7" y="134.0" class="value">686</text>
+  <rect x="132" y="118" width="390.9" height="24" rx="2" fill="#414449"/>
+  <text x="527.9" y="134.0" class="value">652</text>
   <text x="120" y="164.0" text-anchor="end" class="label">Wolaz</text>
-  <rect x="132" y="148" width="270.8" height="24" rx="2" fill="#EB0A1E"/>
-  <text x="407.8" y="164.0" class="value">451</text>
+  <rect x="132" y="148" width="376.6" height="24" rx="2" fill="#EB0A1E"/>
+  <text x="513.6" y="164.0" class="value">628</text>
 </svg>

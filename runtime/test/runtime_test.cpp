@@ -189,6 +189,104 @@ void test_tag_validation() {
   CHECK(c4.read_tag().status == wolaz::tag_status::end);
 }
 
+void test_multi_byte_tags() {
+  // field 16, wire type 0: (16 << 3) | 0 = 128 -> 80 01
+  wolaz::cursor c(std::string_view("\x80\x01", 2));
+  const wolaz::field_tag t = c.read_tag();
+  CHECK(t.status == wolaz::tag_status::ok);
+  CHECK_EQ(t.field, 16u);
+  CHECK(t.wire == wolaz::wire_type::varint);
+  CHECK(c.empty());
+
+  // the largest field number, 2^29 - 1, wire type 5: ff ff ff ff 0f... is
+  // 0xFFFFFFFD = (2^29 - 1) << 3 | 5 -> fd ff ff ff 0f
+  wolaz::cursor c2(std::string_view("\xfd\xff\xff\xff\x0f", 5));
+  const wolaz::field_tag t2 = c2.read_tag();
+  CHECK(t2.status == wolaz::tag_status::ok);
+  CHECK_EQ(t2.field, 536870911u);
+  CHECK(t2.wire == wolaz::wire_type::i32);
+
+  // a sixth byte is malformed, even for an in-range value
+  wolaz::cursor c3(std::string_view("\x88\x80\x80\x80\x80\x00", 6));
+  CHECK(c3.read_tag().status == wolaz::tag_status::malformed);
+
+  // a tag cut off mid-varint is malformed, not the end of input
+  wolaz::cursor c4(std::string_view("\x80", 1));
+  CHECK(c4.read_tag().status == wolaz::tag_status::malformed);
+}
+
+// count_packed() checks a packed run without decoding its elements. It must
+// accept exactly the runs that reading the elements one by one accepts, and
+// count the same number of them.
+template <class Codec>
+wolaz::optional<std::size_t> count_by_reading(const std::string& run) {
+  wolaz::cursor c{wolaz::string_view{run.data(), run.size()}};
+  std::size_t count = 0;
+  while (!c.empty()) {
+    if (!Codec::read(c).has_value()) {
+      return wolaz::nullopt;
+    }
+    ++count;
+  }
+  return wolaz::optional<std::size_t>{count};
+}
+
+template <class Codec>
+bool same_count(const std::string& run) {
+  const auto fast = wolaz::count_packed<Codec>(wolaz::string_view{run.data(), run.size()});
+  const auto slow = count_by_reading<Codec>(run);
+  return (fast.has_value() == slow.has_value()) &&
+         (!fast.has_value() || (*fast == *slow));
+}
+
+void test_count_packed() {
+  using wolaz::codec::int64_;
+  using wolaz::codec::fixed32_;
+  using wolaz::codec::double_;
+  const std::vector<std::string> runs = {
+      std::string(),
+      std::string("\x01\x02\x03", 3),
+      std::string("\x80", 1),                         // truncated
+      std::string("\x96\x01\x05", 3),
+      // ten bytes: -1 as an int64, the largest valid varint
+      std::string("\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01", 10),
+      // a tenth byte of 2 does not fit in 64 bits
+      std::string("\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02", 10),
+      // eleven bytes
+      std::string("\xff\xff\xff\xff\xff\xff\xff\xff\xff\x81\x00", 11),
+      // a tenth byte of 0: overlong but in range, which is accepted
+      std::string("\x80\x80\x80\x80\x80\x80\x80\x80\x80\x00", 10),
+      std::string(8, '\0'),
+      std::string(7, '\0'),
+  };
+  for (const std::string& run : runs) {
+    CHECK(same_count<int64_>(run));
+    CHECK(same_count<fixed32_>(run));
+    CHECK(same_count<double_>(run));
+  }
+  CHECK(wolaz::count_packed<int64_>(wolaz::string_view("\x01\x96\x01", 3)).value() == 2u);
+  CHECK(wolaz::count_packed<double_>(wolaz::string_view(runs[8].data(), 8)).value() == 1u);
+  CHECK(!wolaz::count_packed<fixed32_>(wolaz::string_view(runs[9].data(), 7)).has_value());
+
+  // Pseudo-random runs, biased towards bytes with the continuation bit set
+  // so that long and over-long varints are common.
+  std::uint64_t state = 0x9E3779B97F4A7C15u;
+  for (int n = 0; n < 20000; ++n) {
+    std::string run;
+    state = state * 6364136223846793005u + 1442695040888963407u;
+    const std::size_t length = static_cast<std::size_t>(state >> 59);
+    for (std::size_t i = 0; i < length; ++i) {
+      state = state * 6364136223846793005u + 1442695040888963407u;
+      const std::uint32_t r = static_cast<std::uint32_t>(state >> 33);
+      const std::uint32_t low = r & 0x3u;
+      run.push_back(static_cast<char>((r % 4u == 0u) ? low : (0x80u | (r & 0x7fu))));
+    }
+    CHECK(same_count<int64_>(run));
+    CHECK(same_count<fixed32_>(run));
+    CHECK(same_count<double_>(run));
+  }
+}
+
 void test_skip_group() {
   // field 1 sgroup { field 2 varint 1 } egroup, then field 3 varint 7
   // 0b = tag(1, sgroup), 10 01 = tag(2,varint) 1, 0c = tag(1, egroup)
@@ -568,6 +666,8 @@ int main() {
   test_zigzag();
   test_fixed();
   test_tag_validation();
+  test_multi_byte_tags();
+  test_count_packed();
   test_skip_group();
   test_skip_nested_groups();
   test_skip_group_depth_limit();

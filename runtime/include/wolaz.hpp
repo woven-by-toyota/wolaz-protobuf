@@ -464,11 +464,46 @@ enum class tag_status : std::uint8_t {
 };
 
 // A field tag. `field` and `wire` are meaningful only when `status` is ok.
+// The 32-bit member comes first so that the struct is 8 bytes with no
+// interior padding, which compilers return in one register.
 struct field_tag {
-  tag_status status;
   std::uint32_t field;
+  tag_status status;
   wire_type wire;
 };
+
+namespace detail {
+
+// Varints carry seven bits per byte, low group first. The high bit of each
+// byte says whether another byte follows.
+constexpr std::uint64_t varint_payload_mask{0x7FU};
+constexpr std::uint32_t varint_continuation_bit{0x80U};
+constexpr std::uint32_t varint_bits_per_byte{7U};
+// The tenth byte starts at bit 63, so it may only contribute its lowest bit.
+constexpr std::uint32_t varint_tenth_byte_shift{63U};
+constexpr std::uint32_t varint_max_bytes{10U};
+// The largest final byte a tenth varint byte may be: 0 or 1.
+constexpr std::uint32_t varint_tenth_byte_max{1U};
+// A 32-bit value needs at most five groups of seven bits.
+constexpr std::uint32_t varint32_max_bytes{5U};
+
+// A tag is (field number << 3) | wire type.
+constexpr std::uint32_t tag_wire_type_bits{3U};
+constexpr std::uint32_t tag_wire_type_mask{0x7U};
+
+constexpr std::size_t fixed32_size{4U};
+constexpr std::size_t fixed64_size{8U};
+constexpr std::uint32_t bits_per_byte{8U};
+constexpr std::uint32_t byte_mask{0xFFU};
+
+// The byte at index `i` of `s`, as an unsigned value. The wire format is
+// carried in `char` buffers so that it can be viewed directly from
+// std::string; this is the one place that reinterprets a char as a byte.
+inline std::uint32_t byte_at(const string_view s, const std::size_t i) noexcept {
+  return static_cast<std::uint8_t>(s[i]);
+}
+
+}  // namespace detail
 
 // cursor: a non-owning read head over a byte range
 //
@@ -523,6 +558,193 @@ class cursor final {
   string_view buf_;
   std::size_t pos_;
 };
+
+// The readers every decode spends its time in are defined here rather than
+// in wolaz.cpp, so that they can be inlined into generated parse() functions
+// and iterators. Each works on local copies of the buffer and position:
+// stores through `char` may alias the cursor's own members, so working on
+// the members directly would make the compiler write the position back to
+// memory after every byte.
+
+inline optional<std::uint64_t> cursor::read_varint() noexcept {
+  const string_view buf{buf_};
+  std::size_t pos{pos_};
+  if (pos >= buf.size()) {
+    return nullopt;
+  }
+  const std::uint32_t first{detail::byte_at(buf, pos)};
+  ++pos;
+  if ((first & detail::varint_continuation_bit) == 0U) {
+    pos_ = pos;
+    return optional<std::uint64_t>{static_cast<std::uint64_t>(first)};
+  }
+  std::uint64_t result{static_cast<std::uint64_t>(first) &
+                       detail::varint_payload_mask};
+  std::uint32_t shift{detail::varint_bits_per_byte};
+  while (pos < buf.size()) {
+    const std::uint32_t byte{detail::byte_at(buf, pos)};
+    ++pos;
+    // A tenth byte wider than one bit does not fit in 64 bits. Protobuf
+    // requires over-long varints to be rejected rather than silently
+    // truncated.
+    if ((shift == detail::varint_tenth_byte_shift) &&
+        (byte > detail::varint_tenth_byte_max)) {
+      pos_ = pos;
+      return nullopt;
+    }
+    result |= (static_cast<std::uint64_t>(byte) & detail::varint_payload_mask)
+              << shift;
+    if ((byte & detail::varint_continuation_bit) == 0U) {
+      pos_ = pos;
+      return optional<std::uint64_t>{result};
+    }
+    shift += detail::varint_bits_per_byte;
+  }
+  pos_ = pos;
+  return nullopt;  // ran off the end mid-varint
+}
+
+inline optional<std::uint32_t> cursor::read_varint32_strict() noexcept {
+  const string_view buf{buf_};
+  std::size_t pos{pos_};
+  std::uint64_t result{0U};
+  // Anything that asks for a sixth byte is either out of range or an
+  // overlong encoding of an in-range value; both are malformed.
+  for (std::uint32_t i{0U}; i < detail::varint32_max_bytes; ++i) {
+    if (pos >= buf.size()) {
+      pos_ = pos;
+      return nullopt;
+    }
+    const std::uint32_t byte{detail::byte_at(buf, pos)};
+    ++pos;
+    const std::uint32_t shift{i * detail::varint_bits_per_byte};
+    result |= (static_cast<std::uint64_t>(byte) & detail::varint_payload_mask)
+              << shift;
+    if ((byte & detail::varint_continuation_bit) == 0U) {
+      pos_ = pos;
+      if (result > std::numeric_limits<std::uint32_t>::max()) {
+        return nullopt;
+      }
+      return optional<std::uint32_t>{static_cast<std::uint32_t>(result)};
+    }
+  }
+  pos_ = pos;
+  return nullopt;
+}
+
+inline optional<std::uint32_t> cursor::read_fixed32() noexcept {
+  if (remaining() < detail::fixed32_size) {
+    return nullopt;
+  }
+  const string_view buf{buf_};
+  const std::size_t pos{pos_};
+  std::uint32_t v{0U};
+  for (std::size_t i{0U}; i < detail::fixed32_size; ++i) {
+    const std::uint32_t byte{detail::byte_at(buf, pos + i)};
+    v |= byte << (detail::bits_per_byte * static_cast<std::uint32_t>(i));
+  }
+  pos_ = pos + detail::fixed32_size;
+  return optional<std::uint32_t>{v};
+}
+
+inline optional<std::uint64_t> cursor::read_fixed64() noexcept {
+  if (remaining() < detail::fixed64_size) {
+    return nullopt;
+  }
+  const string_view buf{buf_};
+  const std::size_t pos{pos_};
+  std::uint64_t v{0U};
+  for (std::size_t i{0U}; i < detail::fixed64_size; ++i) {
+    const std::uint64_t byte{detail::byte_at(buf, pos + i)};
+    v |= byte << (detail::bits_per_byte * static_cast<std::uint32_t>(i));
+  }
+  pos_ = pos + detail::fixed64_size;
+  return optional<std::uint64_t>{v};
+}
+
+inline optional<string_view> cursor::read_bytes(
+    const std::size_t count) noexcept {
+  if (remaining() < count) {
+    return nullopt;
+  }
+  const string_view out{buf_.substr(pos_, count)};
+  pos_ += count;
+  return optional<string_view>{out};
+}
+
+inline optional<string_view> cursor::read_len_delim() noexcept {
+  const optional<std::uint64_t> len{read_varint()};
+  if ((!len.has_value()) || (*len > remaining())) {
+    return nullopt;
+  }
+  return read_bytes(static_cast<std::size_t>(*len));
+}
+
+inline field_tag cursor::read_tag() noexcept {
+  field_tag tag{0U, tag_status::malformed, wire_type::varint};
+  if (empty()) {
+    tag.status = tag_status::end;
+  } else {
+    // Most tags are one byte: fields 1 to 15.
+    const std::uint32_t first{detail::byte_at(buf_, pos_)};
+    optional<std::uint32_t> raw{};
+    if ((first & detail::varint_continuation_bit) == 0U) {
+      ++pos_;
+      raw = optional<std::uint32_t>{first};
+    } else {
+      raw = read_varint32_strict();
+    }
+    if (raw.has_value()) {
+      const std::uint32_t field{*raw >> detail::tag_wire_type_bits};
+      const std::uint32_t wire{*raw & detail::tag_wire_type_mask};
+      // Field 0 is never valid, and wire types 6 and 7 do not exist.
+      if ((field != 0U) &&
+          (wire <= static_cast<std::uint32_t>(wire_type::i32))) {
+        tag.status = tag_status::ok;
+        tag.field = field;
+        tag.wire = static_cast<wire_type>(wire);
+      }
+    }
+  }
+  return tag;
+}
+
+inline bool cursor::skip_scalar(const wire_type wire) noexcept {
+  bool ok{false};
+  switch (wire) {
+    case wire_type::varint:
+      ok = read_varint().has_value();
+      break;
+    case wire_type::i64:
+      ok = read_bytes(detail::fixed64_size).has_value();
+      break;
+    case wire_type::i32:
+      ok = read_bytes(detail::fixed32_size).has_value();
+      break;
+    case wire_type::len:
+      ok = read_len_delim().has_value();
+      break;
+    case wire_type::sgroup:
+    case wire_type::egroup:
+    default:
+      ok = false;
+      break;
+  }
+  return ok;
+}
+
+inline bool cursor::skip_field(const field_tag tag,
+                               const std::int32_t depth) noexcept {
+  bool ok{false};
+  if (tag.wire == wire_type::sgroup) {
+    ok = find_group_end(tag.field, depth).has_value();
+  } else if (tag.wire == wire_type::egroup) {
+    ok = false;  // an end tag with no matching start tag
+  } else {
+    ok = skip_scalar(tag.wire);
+  }
+  return ok;
+}
 
 // field_span: where one field's records lie within a message
 //
@@ -1060,18 +1282,64 @@ class group_ final {
 
 }  // namespace codec
 
+namespace detail {
+
+template <wire_type W>
+using wire_tag = std::integral_constant<wire_type, W>;
+
+// A packed run of varints is well formed if it is a sequence of whole
+// varints that each fit in 64 bits, exactly the varints read_varint()
+// accepts. That can be checked, and the elements counted, from each byte's
+// continuation bit, without assembling the values.
+//
+// The loop has no early exit and no data-dependent branches, so that it runs
+// at a few cycles per byte: a malformed run is rare, and is still scanned to
+// its end.
+inline optional<std::size_t> count_packed(const string_view run,
+                                          wire_tag<wire_type::varint>) noexcept {
+  std::size_t count{0U};
+  // The bytes of the current varint before this one.
+  std::uint32_t before{0U};
+  bool too_long{false};
+  for (std::size_t i{0U}; i < run.size(); ++i) {
+    const std::uint32_t byte{byte_at(run, i)};
+    const bool last{(byte & varint_continuation_bit) == 0U};
+    // A tenth byte above 1 makes the varint more than 64 bits, and so does
+    // continuing past it.
+    too_long = too_long || ((before == (varint_max_bytes - 1U)) &&
+                            (byte > varint_tenth_byte_max));
+    count += last ? 1U : 0U;
+    before = last ? 0U : (before + 1U);
+  }
+  return ((!too_long) && (before == 0U)) ? optional<std::size_t>{count}
+                                         : optional<std::size_t>{};
+}
+
+// Every 4 or 8 bytes are a fixed-width element, so a run is well formed if
+// its length is a multiple of the width.
+inline optional<std::size_t> count_packed(const string_view run,
+                                          wire_tag<wire_type::i32>) noexcept {
+  return ((run.size() % fixed32_size) == 0U)
+             ? optional<std::size_t>{run.size() / fixed32_size}
+             : optional<std::size_t>{};
+}
+inline optional<std::size_t> count_packed(const string_view run,
+                                          wire_tag<wire_type::i64>) noexcept {
+  return ((run.size() % fixed64_size) == 0U)
+             ? optional<std::size_t>{run.size() / fixed64_size}
+             : optional<std::size_t>{};
+}
+
+}  // namespace detail
+
 // The number of elements in `run`, the payload of a packed repeated field,
 // or nothing if it is not a whole number of well-formed elements of codec C.
+// Every element of a codec's wire type that is well formed is a valid value
+// of the codec, so this checks the run as C::read() would, element by
+// element, without decoding the values.
 template <class C>
 optional<std::size_t> count_packed(const string_view run) noexcept {
-  cursor c{run};
-  std::size_t count{0U};
-  bool ok{true};
-  while (ok && (!c.empty())) {
-    ok = C::read(c).has_value();
-    ++count;
-  }
-  return ok ? optional<std::size_t>{count} : optional<std::size_t>{};
+  return detail::count_packed(run, detail::wire_tag<C::wire>{});
 }
 
 // Lets `subrange` be spelled either with an explicit codec

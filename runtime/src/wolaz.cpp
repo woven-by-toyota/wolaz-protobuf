@@ -1,7 +1,8 @@
 // Wolaz protobuf runtime: non-template wire-format helpers.
 //
 // These live out of line so that they are compiled once instead of in every
-// translation unit that includes a generated header.
+// translation unit that includes a generated header. The readers that every
+// decode spends its time in are inline in wolaz.hpp instead.
 
 #include "wolaz.hpp"
 
@@ -11,184 +12,20 @@ namespace wolaz {
 
 namespace {
 
-// Varints carry seven bits per byte, low group first. The high bit of each
-// byte says whether another byte follows.
-constexpr std::uint64_t varint_payload_mask{0x7FU};
-constexpr std::uint32_t varint_continuation_bit{0x80U};
-constexpr std::uint32_t varint_bits_per_byte{7U};
-// The tenth byte starts at bit 63, so it may only contribute its lowest bit.
-constexpr std::uint32_t varint_tenth_byte_shift{63U};
-constexpr std::uint32_t varint_tenth_byte_overflow{0x7EU};
-// A 32-bit value needs at most five groups of seven bits.
-constexpr std::uint32_t varint32_max_bytes{5U};
-
-// A tag is (field number << 3) | wire type.
-constexpr std::uint32_t tag_wire_type_bits{3U};
-constexpr std::uint32_t tag_wire_type_mask{0x7U};
-
-constexpr std::size_t fixed32_size{4U};
-constexpr std::size_t fixed64_size{8U};
-constexpr std::uint32_t bits_per_byte{8U};
-constexpr std::uint32_t byte_mask{0xFFU};
-
-// The byte at index `i` of `s`, as an unsigned value. The wire format is
-// carried in `char` buffers so that it can be viewed directly from
-// std::string; this is the one place that reinterprets a char as a byte.
-std::uint32_t byte_at(const string_view s, const std::size_t i) noexcept {
-  return static_cast<std::uint8_t>(s[i]);
-}
+// The wire-format constants, shared with the inline readers in wolaz.hpp.
+using detail::bits_per_byte;
+using detail::byte_at;
+using detail::byte_mask;
+using detail::fixed32_size;
+using detail::fixed64_size;
+using detail::tag_wire_type_bits;
+using detail::varint_bits_per_byte;
+using detail::varint_continuation_bit;
+using detail::varint_payload_mask;
 
 }  // namespace
 
 // cursor
-
-optional<std::uint64_t> cursor::read_varint() noexcept {
-  std::uint64_t result{0U};
-  std::uint32_t shift{0U};
-  while (pos_ < buf_.size()) {
-    const std::uint32_t byte{byte_at(buf_, pos_)};
-    ++pos_;
-    // A tenth byte wider than one bit does not fit in 64 bits. Protobuf
-    // requires over-long varints to be rejected rather than silently
-    // truncated.
-    if ((shift == varint_tenth_byte_shift) &&
-        ((byte & varint_tenth_byte_overflow) != 0U)) {
-      return nullopt;
-    }
-    result |= (static_cast<std::uint64_t>(byte) & varint_payload_mask) << shift;
-    if ((byte & varint_continuation_bit) == 0U) {
-      return optional<std::uint64_t>{result};
-    }
-    shift += varint_bits_per_byte;
-    if (shift > varint_tenth_byte_shift) {
-      return nullopt;
-    }
-  }
-  return nullopt;  // ran off the end mid-varint
-}
-
-optional<std::uint32_t> cursor::read_varint32_strict() noexcept {
-  std::uint64_t result{0U};
-  // Anything that asks for a sixth byte is either out of range or an
-  // overlong encoding of an in-range value; both are malformed.
-  for (std::uint32_t i{0U}; i < varint32_max_bytes; ++i) {
-    if (pos_ >= buf_.size()) {
-      return nullopt;
-    }
-    const std::uint32_t byte{byte_at(buf_, pos_)};
-    ++pos_;
-    const std::uint32_t shift{i * varint_bits_per_byte};
-    result |= (static_cast<std::uint64_t>(byte) & varint_payload_mask) << shift;
-    if ((byte & varint_continuation_bit) == 0U) {
-      if (result > std::numeric_limits<std::uint32_t>::max()) {
-        return nullopt;
-      }
-      return optional<std::uint32_t>{static_cast<std::uint32_t>(result)};
-    }
-  }
-  return nullopt;
-}
-
-optional<std::uint32_t> cursor::read_fixed32() noexcept {
-  if (remaining() < fixed32_size) {
-    return nullopt;
-  }
-  std::uint32_t v{0U};
-  for (std::size_t i{0U}; i < fixed32_size; ++i) {
-    const std::uint32_t byte{byte_at(buf_, pos_ + i)};
-    v |= byte << (bits_per_byte * static_cast<std::uint32_t>(i));
-  }
-  pos_ += fixed32_size;
-  return optional<std::uint32_t>{v};
-}
-
-optional<std::uint64_t> cursor::read_fixed64() noexcept {
-  if (remaining() < fixed64_size) {
-    return nullopt;
-  }
-  std::uint64_t v{0U};
-  for (std::size_t i{0U}; i < fixed64_size; ++i) {
-    const std::uint64_t byte{byte_at(buf_, pos_ + i)};
-    v |= byte << (bits_per_byte * static_cast<std::uint32_t>(i));
-  }
-  pos_ += fixed64_size;
-  return optional<std::uint64_t>{v};
-}
-
-optional<string_view> cursor::read_bytes(const std::size_t count) noexcept {
-  if (remaining() < count) {
-    return nullopt;
-  }
-  const string_view out{buf_.substr(pos_, count)};
-  pos_ += count;
-  return optional<string_view>{out};
-}
-
-optional<string_view> cursor::read_len_delim() noexcept {
-  const optional<std::uint64_t> len{read_varint()};
-  if ((!len.has_value()) || (*len > remaining())) {
-    return nullopt;
-  }
-  return read_bytes(static_cast<std::size_t>(*len));
-}
-
-field_tag cursor::read_tag() noexcept {
-  field_tag tag{tag_status::malformed, 0U, wire_type::varint};
-  if (empty()) {
-    tag.status = tag_status::end;
-  } else {
-    const optional<std::uint32_t> raw{read_varint32_strict()};
-    if (raw.has_value()) {
-      const std::uint32_t field{*raw >> tag_wire_type_bits};
-      const std::uint32_t wire{*raw & tag_wire_type_mask};
-      // Field 0 is never valid, and wire types 6 and 7 do not exist.
-      if ((field != 0U) &&
-          (wire <= static_cast<std::uint32_t>(wire_type::i32))) {
-        tag.status = tag_status::ok;
-        tag.field = field;
-        tag.wire = static_cast<wire_type>(wire);
-      }
-    }
-  }
-  return tag;
-}
-
-bool cursor::skip_scalar(const wire_type wire) noexcept {
-  bool ok{false};
-  switch (wire) {
-    case wire_type::varint:
-      ok = read_varint().has_value();
-      break;
-    case wire_type::i64:
-      ok = read_bytes(fixed64_size).has_value();
-      break;
-    case wire_type::i32:
-      ok = read_bytes(fixed32_size).has_value();
-      break;
-    case wire_type::len:
-      ok = read_len_delim().has_value();
-      break;
-    case wire_type::sgroup:
-    case wire_type::egroup:
-    default:
-      ok = false;
-      break;
-  }
-  return ok;
-}
-
-bool cursor::skip_field(const field_tag tag,
-                        const std::int32_t depth) noexcept {
-  bool ok{false};
-  if (tag.wire == wire_type::sgroup) {
-    ok = find_group_end(tag.field, depth).has_value();
-  } else if (tag.wire == wire_type::egroup) {
-    ok = false;  // an end tag with no matching start tag
-  } else {
-    ok = skip_scalar(tag.wire);
-  }
-  return ok;
-}
 
 // Groups nest, and each must be closed by an end tag with its own field
 // number. Rather than recursing, the field numbers of the open groups are
