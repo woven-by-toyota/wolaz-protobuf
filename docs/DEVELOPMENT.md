@@ -28,8 +28,10 @@ Protobuf.
   and fetches that exact release, currently **8.8.1**. Bazel 9 does not work:
   the `compile_commands.json` extractor still calls `native.py_binary`, which
   Bazel 9 removed.
-- **A host C++ compiler.** Bazel auto-detects it; GCC (`/usr/bin/gcc`) is what
-  is tested.
+- **Clang and GCC.** Clang is the main compiler, as in protobuf's own Linux
+  CI, and GCC is tested too; see [Compilers](#compilers). On Ubuntu,
+  `sudo apt install clang` (GCC is usually already installed). Tested with
+  Clang 18.1 and GCC 13.3.
 
 Everything else — protobuf 36.2, `protoc`, abseil, the conformance test
 runner — comes from the Bazel Central Registry and is built from source by
@@ -43,10 +45,10 @@ builds are incremental.
 | Path | Contents |
 |---|---|
 | `MODULE.bazel` | module dependencies (protobuf, abseil, rules_cc, …) |
-| `.bazelrc` | C++17 default, sanitizer and `noconformance` configs |
+| `.bazelrc` | C++17 default, compiler, sanitizer and `noconformance` configs |
 | `.bazelversion` | the Bazel release bazelisk uses |
 | `BUILD.bazel` | `refresh_compile_commands` |
-| `bazel/` | `wolaz_proto_library`, the aspect behind it, shared copts |
+| `bazel/` | `wolaz_proto_library`, the aspect behind it, shared copts, a platform per compiler |
 | `runtime/` | the library users include; see `runtime/README.md` |
 | `runtime/test/` | `runtime_test` |
 | `test/` | `example_test`, `road_testwork_decode`, `road_testwork_encode` and `cpp14_test`, with the `.proto` files they use |
@@ -127,45 +129,88 @@ wolaz's own code is built with `-Wall -Wextra -Werror` (see
 `bazel/copts.bzl`), so any warning fails the build. The flags are applied per
 target, so they cover wolaz's code but not protobuf's or abseil's sources.
 
+## Compilers
+
+Clang is the default compiler, as in protobuf's own Linux CI. GCC is tested
+too:
+
+```sh
+bazel test //...               # Clang
+bazel test --config=gcc //...  # GCC
+```
+
+Wolaz code builds with `-Werror` under both, so a warning from either
+compiler fails the build.
+
+Bazel's auto-configured C++ toolchain uses whichever compiler `CC` names,
+for every compile and link, and the `clang` and `gcc` configs in `.bazelrc`
+set it; Bazel does not read `CXX`. `CC` names the C driver, `clang` or `gcc`,
+rather than `clang++` or `g++`, because the same compiler also builds
+protobuf's C sources (upb and utf8_range), which the C++ drivers would compile
+as C++, and they are not valid C++. C++ sources are still compiled as C++, by
+their file extension, and Bazel adds the C++ standard library to every link
+itself.
+
+Each compiler also builds into its own output directories:
+`bazel-out/clang-fastbuild` and `bazel-out/gcc-fastbuild`, and
+`bazel-out/clang-opt-exec` and `bazel-out/gcc-opt-exec` for the tools the
+build runs, such as `protoc`. The
+directories are named after a platform per compiler, `//bazel:clang` and
+`//bazel:gcc`, which are both just the host platform. So switching compilers
+reuses each one's earlier build rather than recompiling everything, protobuf
+included. Switching still re-runs Bazel's toolchain detection and discards its
+analysis cache, which takes a few seconds.
+
+`bazel-bin` and `bazel-testlogs` point at the directories of the most recent
+build, so they switch with the compiler too.
+
 ## Sanitizers
 
-Same configuration names as protobuf's `.bazelrc`:
+Same configuration names as protobuf's `.bazelrc`, with Clang. Each also has
+a GCC form, prefixed `gcc-`:
 
 AddressSanitizer:
 
 ```sh
 bazel test --config=asan //...
+bazel test --config=gcc-asan //...
 ```
 
 UndefinedBehaviorSanitizer:
 
 ```sh
 bazel test --config=ubsan //...
+bazel test --config=gcc-ubsan //...
 ```
 
 ThreadSanitizer:
 
 ```sh
 bazel test --config=tsan //...
+bazel test --config=gcc-tsan //...
 ```
 
-All three run the full conformance suite with the testee instrumented.
+All of them run the full conformance suite with the testee instrumented.
 
-Each sanitizer builds into its own output directory, such as
-`bazel-out/k8-dbg-asan`, so switching between configs reuses earlier builds
-rather than recompiling. Bazel still prints `Build options ... have changed,
-discarding analysis cache` when you switch, because the options differ by
-design; re-analysis takes a few seconds.
+Each sanitizer and compiler builds into its own output directory, such as
+`bazel-out/clang-dbg-asan` and `bazel-out/gcc-dbg-asan`, so switching between
+configs reuses earlier builds rather than recompiling. Bazel still prints
+`Build options ... have changed, discarding analysis cache` when you switch,
+because the options differ by design; re-analysis takes a few seconds.
 
-Limitations with the GCC toolchain:
+Limitations:
 
 - **ubsan instruments wolaz's own sources only** (`runtime/`,
-  `conformance/` and `test/`). Under GCC, `-fsanitize=undefined` breaks the compile of
-  abseil's hash containers, so protobuf and abseil are built without it. The
-  runtime library is linked into every binary, so it is still checked.
+  `conformance/` and `test/`). Under GCC, `-fsanitize=undefined` breaks the
+  compile of abseil's hash containers, so protobuf and abseil are built
+  without it, and the Clang form does the same so that both check the same
+  code. The runtime library is linked into every binary, so it is still
+  checked.
 - **tsan runs tests with ASLR disabled** (`setarch -R`). On recent kernels,
   TSan otherwise aborts at startup with `unexpected memory mapping`.
-- **There is no msan config.** MemorySanitizer only exists in Clang.
+- **There is no msan config.** MemorySanitizer needs every library in the
+  program, the C++ standard library included, to be built with it. protobuf
+  runs its MSan build in a dedicated Docker image for that reason.
 
 ## compile_commands.json
 

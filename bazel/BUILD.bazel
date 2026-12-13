@@ -3,3 +3,17 @@
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["wolaz_proto_library.bzl"])
+
+# One platform per compiler, each the host platform under another name. They
+# name the output directories (see "Compilers" in .bazelrc), so that Clang
+# and GCC builds, of tools such as protoc as well as targets, do not share
+# directories.
+platform(
+    name = "clang",
+    parents = ["@bazel_tools//tools:host_platform"],
+)
+
+platform(
+    name = "gcc",
+    parents = ["@bazel_tools//tools:host_platform"],
+)

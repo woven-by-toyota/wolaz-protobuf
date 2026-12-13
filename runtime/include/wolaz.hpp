@@ -1839,6 +1839,14 @@ struct invocable_r<void_t<decltype(std::declval<F>()(std::declval<Args>()...))>,
 template <class R, class F, class... Args>
 using is_invocable_r = invocable_r<void, R, F, Args...>;
 
+// `Then::value` if `B`, else false, like C++17 std::conjunction: `Then` is
+// only instantiated if `B` is true. A plain `B && Then::value` instantiates
+// `Then` either way.
+template <bool B, class Then>
+struct and_then : std::false_type {};
+template <class Then>
+struct and_then<true, Then> : bool_constant<Then::value> {};
+
 }  // namespace detail
 
 // Wolaz C++14 function_ref
@@ -1874,12 +1882,18 @@ template <class R, class... Args>
 class function_ref<R(Args...)> final {
  public:
   // Refers to the callable object `f`, which must outlive this function_ref.
+  //
+  // Whether `f` is callable is checked only once it is known not to be a
+  // function_ref itself: when this constructor is considered for copying a
+  // function_ref whose result type is still incomplete, such as a struct
+  // holding a function_ref that returns the struct, the check would ask
+  // whether that incomplete type converts to itself.
   template <class F,
-            class = typename std::enable_if<
+            class = typename std::enable_if<detail::and_then<
                 (!std::is_same<F, function_ref>::value) &&
-                (!std::is_function<F>::value) &&
-                (!std::is_pointer<F>::value) &&
-                detail::is_invocable_r<R, const F&, Args...>::value>::type>
+                    (!std::is_function<F>::value) &&
+                    (!std::is_pointer<F>::value),
+                detail::is_invocable_r<R, const F&, Args...>>::value>::type>
   function_ref(const F& f) noexcept
       : object_{std::addressof(f)},
         function_{nullptr},

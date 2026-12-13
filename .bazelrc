@@ -21,44 +21,89 @@ build --host_features=-parse_headers
 #   bazel test --config=noconformance //...
 test:noconformance --test_tag_filters=-conformance
 
-# Sanitizer configurations, modelled on protobuf's own .bazelrc.
+# Compilers. Clang is the main compiler, as in protobuf's own Linux CI, and
+# GCC is tested too:
 #
-# Each sanitizer gets its own output directory (--platform_suffix), e.g.
-# bazel-out/k8-dbg-asan. They all build in dbg mode with different flags, so
-# without this each would overwrite the others' objects, and switching
-# between them would recompile everything. Switching configs still makes
-# Bazel discard its analysis cache, since the options differ by design.
+#   bazel test //...               # Clang
+#   bazel test --config=gcc //...  # GCC
+#
+# Bazel's auto-configured C++ toolchain uses the compiler that CC names, for
+# every compile and link; it does not read CXX. CC names the C driver, clang
+# or gcc, not clang++ or g++, because the same compiler also builds
+# protobuf's C sources (upb and utf8_range), which the C++ drivers would
+# compile as C++, and they are not valid C++. C++ sources are still compiled
+# as C++, by their file extension, and Bazel adds the C++ standard library
+# to every link itself.
+#
+# Each compiler also builds into its own output directories, named
+# after a platform per compiler (//bazel:clang and //bazel:gcc, both the host
+# platform): bazel-out/clang-fastbuild and bazel-out/gcc-fastbuild, and the
+# same for the tools the build runs, such as protoc. So switching compilers
+# reuses each one's earlier build instead of recompiling everything,
+# protobuf included. Switching still re-runs the toolchain detection and
+# discards Bazel's analysis cache, which takes a few seconds.
+build --experimental_platform_in_output_dir
+build --experimental_override_name_platform_in_output_dir=//bazel:clang=clang
+build --experimental_override_name_platform_in_output_dir=//bazel:gcc=gcc
+build:clang --repo_env=CC=clang
+build:clang --platforms=//bazel:clang --host_platform=//bazel:clang
+build:gcc --repo_env=CC=gcc
+build:gcc --platforms=//bazel:gcc --host_platform=//bazel:gcc
+build --config=clang
+
+# Sanitizer configurations, modelled on protobuf's own .bazelrc. Each has a
+# Clang and a GCC form:
+#
+#   bazel test --config=asan //...       # Clang
+#   bazel test --config=gcc-asan //...   # GCC
+#
+# Each sanitizer gets its own output directory (--platform_suffix), and
+# each compiler its own as above, e.g. bazel-out/clang-dbg-asan. They all build in dbg mode with different
+# flags, so without this each would overwrite the others' objects, and
+# switching between them would recompile everything. Switching configs still
+# makes Bazel discard its analysis cache, since the options differ by design.
 build:dbg --compilation_mode=dbg
 build:opt --compilation_mode=opt
 
 build:san-common --config=dbg --strip=never --copt=-O0 --copt=-fno-omit-frame-pointer
 
-build:asan --config=san-common --copt=-fsanitize=address --linkopt=-fsanitize=address
-build:asan --platform_suffix=asan
+build:asan-flags --config=san-common --copt=-fsanitize=address --linkopt=-fsanitize=address
 # ASAN hits ODR violations with shared linkage via rules_proto.
-build:asan --dynamic_mode=off
+build:asan-flags --dynamic_mode=off --platform_suffix=asan
+build:asan --config=clang --config=asan-flags
+build:gcc-asan --config=gcc --config=asan-flags
 
 # UndefinedBehaviorSanitizer, applied to wolaz's own sources only (runtime/,
 # conformance/ and test/). Under GCC, -fsanitize=undefined makes a
 # function-pointer comparison inside abseil's hash containers non-constant, so
-# protobuf and abseil fail to compile with it. The runtime library is still
-# linked into everything, so it is checked.
-build:ubsan --config=san-common --linkopt=-fsanitize=undefined
-build:ubsan --platform_suffix=ubsan
-build:ubsan --per_file_copt=^runtime/,^conformance/,^test/@-fsanitize=undefined
-build:ubsan --per_file_copt=^runtime/,^conformance/,^test/@-fno-sanitize-recover=undefined
+# protobuf and abseil fail to compile with it; the Clang form does the same,
+# so that both check the same code. The runtime library is still linked into
+# everything, so it is checked.
+build:ubsan-flags --config=san-common --linkopt=-fsanitize=undefined
+build:ubsan-flags --platform_suffix=ubsan
+build:ubsan-flags --per_file_copt=^runtime/,^conformance/,^test/@-fsanitize=undefined
+build:ubsan-flags --per_file_copt=^runtime/,^conformance/,^test/@-fno-sanitize-recover=undefined
+build:ubsan --config=clang --config=ubsan-flags
+# Bazel links with `clang`, not `clang++`, which leaves out the C++ part of
+# the UBSan runtime that the vptr check needs.
+build:ubsan --linkopt=-fsanitize-link-c++-runtime
+build:gcc-ubsan --config=gcc --config=ubsan-flags
 
-build:tsan --config=san-common --copt=-fsanitize=thread --linkopt=-fsanitize=thread
-build:tsan --platform_suffix=tsan
+build:tsan-flags --config=san-common --copt=-fsanitize=thread --linkopt=-fsanitize=thread
+build:tsan-flags --platform_suffix=tsan
+build:tsan --config=clang --config=tsan-flags
+build:gcc-tsan --config=gcc --config=tsan-flags
 # On kernels with high mmap ASLR entropy (vm.mmap_rnd_bits > 28, the default
 # on recent Ubuntu kernels) TSan aborts at startup with "unexpected memory
 # mapping". Running the test with ASLR disabled avoids that without needing
 # root to change the sysctl. Child processes inherit the setting, so this also
 # covers the conformance testee.
 test:tsan --run_under="setarch -R"
+test:gcc-tsan --run_under="setarch -R"
 
-# There is no msan config: MemorySanitizer is Clang-only, and the host
-# toolchain is GCC.
+# There is no msan config. MemorySanitizer is Clang-only, and needs every
+# library linked in, the C++ standard library included, to be built with it;
+# protobuf runs its MSan build in a dedicated Docker image for that reason.
 
 # Print the full command line and test output when something fails.
 test --test_output=errors

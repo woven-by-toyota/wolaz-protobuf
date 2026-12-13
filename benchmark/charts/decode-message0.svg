@@ -15,26 +15,26 @@
   <line x1="132.0" y1="54" x2="132.0" y2="176" class="grid"/>
   <text x="132.0" y="190" text-anchor="middle" class="axis">0</text>
   <line x1="228.0" y1="54" x2="228.0" y2="176" class="grid"/>
-  <text x="228.0" y="190" text-anchor="middle" class="axis">160</text>
+  <text x="228.0" y="190" text-anchor="middle" class="axis">200</text>
   <line x1="324.0" y1="54" x2="324.0" y2="176" class="grid"/>
-  <text x="324.0" y="190" text-anchor="middle" class="axis">320</text>
+  <text x="324.0" y="190" text-anchor="middle" class="axis">400</text>
   <line x1="420.0" y1="54" x2="420.0" y2="176" class="grid"/>
-  <text x="420.0" y="190" text-anchor="middle" class="axis">480</text>
+  <text x="420.0" y="190" text-anchor="middle" class="axis">600</text>
   <line x1="516.0" y1="54" x2="516.0" y2="176" class="grid"/>
-  <text x="516.0" y="190" text-anchor="middle" class="axis">640</text>
+  <text x="516.0" y="190" text-anchor="middle" class="axis">800</text>
   <line x1="612.0" y1="54" x2="612.0" y2="176" class="grid"/>
-  <text x="612.0" y="190" text-anchor="middle" class="axis">800</text>
+  <text x="612.0" y="190" text-anchor="middle" class="axis">1,000</text>
   <text x="372" y="206" text-anchor="middle" class="axis">MiB/s</text>
   <text x="120" y="74.0" text-anchor="end" class="label">StockHeap</text>
-  <rect x="132" y="58" width="164.8" height="24" rx="2" fill="#AAAAAA"/>
-  <text x="301.8" y="74.0" class="value">275</text>
+  <rect x="132" y="58" width="152.9" height="24" rx="2" fill="#AAAAAA"/>
+  <text x="289.9" y="74.0" class="value">318</text>
   <text x="120" y="104.0" text-anchor="end" class="label">StockArena</text>
-  <rect x="132" y="88" width="266.5" height="24" rx="2" fill="#6F7278"/>
-  <text x="403.5" y="104.0" class="value">444</text>
+  <rect x="132" y="88" width="267.4" height="24" rx="2" fill="#6F7278"/>
+  <text x="404.4" y="104.0" class="value">557</text>
   <text x="120" y="134.0" text-anchor="end" class="label">StockReused</text>
-  <rect x="132" y="118" width="389.3" height="24" rx="2" fill="#414449"/>
-  <text x="526.3" y="134.0" class="value">649</text>
+  <rect x="132" y="118" width="415.1" height="24" rx="2" fill="#414449"/>
+  <text x="552.1" y="134.0" class="value">865</text>
   <text x="120" y="164.0" text-anchor="end" class="label">Wolaz</text>
-  <rect x="132" y="148" width="391.0" height="24" rx="2" fill="#EB0A1E"/>
-  <text x="528.0" y="164.0" class="value">652</text>
+  <rect x="132" y="148" width="355.3" height="24" rx="2" fill="#EB0A1E"/>
+  <text x="492.3" y="164.0" class="value">740</text>
 </svg>

@@ -675,6 +675,15 @@ bool NeedsWidth(const FieldDescriptor* f) {
                           : (f->is_repeated() && f->is_packed());
 }
 
+// Whether a message's encoder methods use its context: they do if it has a
+// field that needs a width guess or a submessage context.
+bool UsesContext(const Descriptor* d) {
+  for (int i = 0; i < d->field_count(); ++i) {
+    if (NeedsWidth(d->field(i)) || IsMessageLike(d->field(i))) return true;
+  }
+  return false;
+}
+
 // Where one field's guesses live, as seen from inside its encoder class.
 struct FieldContext {
   std::string width;    // the context member holding its len_width
@@ -1220,10 +1229,23 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
         "  using encoder_context = $qualified$::encoder_context;\n\n",
         "owner", EncoderName(owner), "qualified", QualifiedEncoder(owner));
   }
-  p->Print(
-      "  $name$(::wolaz::writer& out, encoder_context& context) noexcept\n"
-      "      : out_{&out}, ctx_{&context} {}\n",
-      "name", EncoderName(d));
+  // A message with no LEN fields needs nothing from its context, and one
+  // with no fields at all writes nothing, so its class keeps no pointer to
+  // them, which compilers would warn is unused.
+  if (UsesContext(d)) {
+    p->Print(
+        "  $name$(::wolaz::writer& out, encoder_context& context) noexcept\n"
+        "      : out_{&out}, ctx_{&context} {}\n",
+        "name", EncoderName(d));
+  } else if (d->field_count() > 0) {
+    p->Print(
+        "  $name$(::wolaz::writer& out, encoder_context&) noexcept\n"
+        "      : out_{&out} {}\n",
+        "name", EncoderName(d));
+  } else {
+    p->Print("  $name$(::wolaz::writer&, encoder_context&) noexcept {}\n",
+             "name", EncoderName(d));
+  }
 
   for (const FieldDescriptor* f : FieldsInNumberOrder(d)) {
     const std::string& fname = methods.set.at(f);
@@ -1281,12 +1303,14 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
     }
   }
 
-  p->Print(
-      "\n"
-      " private:\n"
-      "  ::wolaz::writer* out_;\n"
-      "  encoder_context* ctx_;\n"
-      "};\n\n");
+  if (d->field_count() > 0) {
+    p->Print(
+        "\n"
+        " private:\n"
+        "  ::wolaz::writer* out_;\n");
+  }
+  if (UsesContext(d)) p->Print("  encoder_context* ctx_;\n");
+  p->Print("};\n\n");
 }
 
 void WolazGenerator::WriteEncoderMethods(const Descriptor* d,

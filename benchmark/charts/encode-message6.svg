@@ -15,20 +15,20 @@
   <line x1="132.0" y1="54" x2="132.0" y2="116" class="grid"/>
   <text x="132.0" y="130" text-anchor="middle" class="axis">0</text>
   <line x1="228.0" y1="54" x2="228.0" y2="116" class="grid"/>
-  <text x="228.0" y="130" text-anchor="middle" class="axis">120</text>
+  <text x="228.0" y="130" text-anchor="middle" class="axis">160</text>
   <line x1="324.0" y1="54" x2="324.0" y2="116" class="grid"/>
-  <text x="324.0" y="130" text-anchor="middle" class="axis">240</text>
+  <text x="324.0" y="130" text-anchor="middle" class="axis">320</text>
   <line x1="420.0" y1="54" x2="420.0" y2="116" class="grid"/>
-  <text x="420.0" y="130" text-anchor="middle" class="axis">360</text>
+  <text x="420.0" y="130" text-anchor="middle" class="axis">480</text>
   <line x1="516.0" y1="54" x2="516.0" y2="116" class="grid"/>
-  <text x="516.0" y="130" text-anchor="middle" class="axis">480</text>
+  <text x="516.0" y="130" text-anchor="middle" class="axis">640</text>
   <line x1="612.0" y1="54" x2="612.0" y2="116" class="grid"/>
-  <text x="612.0" y="130" text-anchor="middle" class="axis">600</text>
+  <text x="612.0" y="130" text-anchor="middle" class="axis">800</text>
   <text x="372" y="146" text-anchor="middle" class="axis">MiB/s</text>
   <text x="120" y="74.0" text-anchor="end" class="label">Stock</text>
-  <rect x="132" y="58" width="413.1" height="24" rx="2" fill="#6F7278"/>
-  <text x="550.1" y="74.0" class="value">516</text>
+  <rect x="132" y="58" width="305.6" height="24" rx="2" fill="#6F7278"/>
+  <text x="442.6" y="74.0" class="value">509</text>
   <text x="120" y="104.0" text-anchor="end" class="label">Wolaz</text>
-  <rect x="132" y="88" width="462.9" height="24" rx="2" fill="#EB0A1E"/>
-  <text x="599.9" y="104.0" class="value">579</text>
+  <rect x="132" y="88" width="377.4" height="24" rx="2" fill="#EB0A1E"/>
+  <text x="514.4" y="104.0" class="value">629</text>
 </svg>

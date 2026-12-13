@@ -314,7 +314,7 @@ void test_function_ref() {
   static_assert(sizeof(Recursive) > 0U, "function_ref of an incomplete type");
 
   // A lambda with captures, called with arguments.
-  const int offset = 10;
+  int offset = 10;  // not const, so that the lambda really captures it
   const auto add_offset = [&offset](int x) { return x + offset; };
   const wolaz::function_ref<int(int)> f(add_offset);
   CHECK(f(1) == 11);
