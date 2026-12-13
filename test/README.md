@@ -7,6 +7,7 @@
 | `//test:road_testwork_decode` | `test/road_testwork.proto`: encoded by stock protobuf, decoded by wolaz and by stock protobuf |
 | `//test:road_testwork_encode` | `test/road_testwork.proto`: encoded by wolaz, decoded by stock protobuf |
 | `//test:cpp14_test` | the runtime and generated code compiled as C++14 with `-pedantic-errors`, decoding hand-written bytes and encoding them again |
+| `//test:allocation_test` | that decoding, every field to every depth, and encoding, callbacks included, make no heap allocation, counted by replacing `operator new` and `malloc` |
 | `//conformance:conformance_test` | Google's protobuf conformance suite, decoding with wolaz and encoding with stock protobuf |
 | `//conformance:conformance_encode_test` | the same suite, decoding and encoding with wolaz |
 

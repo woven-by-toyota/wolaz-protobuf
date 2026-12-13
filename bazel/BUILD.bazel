@@ -17,3 +17,8 @@ platform(
     name = "gcc",
     parents = ["@bazel_tools//tools:host_platform"],
 )
+
+platform(
+    name = "clang20",
+    parents = ["@bazel_tools//tools:host_platform"],
+)

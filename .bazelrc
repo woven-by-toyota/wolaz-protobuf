@@ -51,6 +51,20 @@ build:gcc --repo_env=CC=gcc
 build:gcc --platforms=//bazel:gcc --host_platform=//bazel:gcc
 build --config=clang
 
+# Clang 20 with its function effect analysis, which checks that every
+# function marked WOLAZ_NONALLOCATING does not allocate. Clang 18, the
+# default Clang above, does not have the analysis.
+#
+#   bazel test --config=clang20 //...
+#
+# -Wfunction-effects is off by default. --copt applies it to protobuf's and
+# abseil's code too, which is harmless: they have no functions marked
+# nonallocating to check. In wolaz's own code, -Werror makes it an error.
+build --experimental_override_name_platform_in_output_dir=//bazel:clang20=clang20
+build:clang20 --repo_env=CC=clang-20
+build:clang20 --platforms=//bazel:clang20 --host_platform=//bazel:clang20
+build:clang20 --copt=-Wfunction-effects --copt=-Wperf-constraint-implies-noexcept
+
 # Sanitizer configurations, modelled on protobuf's own .bazelrc. Each has a
 # Clang and a GCC form:
 #

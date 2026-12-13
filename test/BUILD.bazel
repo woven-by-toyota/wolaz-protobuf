@@ -82,6 +82,20 @@ cc_test(
     ],
 )
 
+# Decodes and encodes with operator new and malloc counting their calls, and
+# checks that wolaz made none.
+cc_test(
+    name = "allocation_test",
+    srcs = ["allocation_test.cpp"],
+    copts = WOLAZ_COPTS,
+    deps = [
+        ":example_cc_proto",
+        ":example_wolaz_proto",
+        ":road_testwork_cc_proto",
+        ":road_testwork_wolaz_proto",
+    ],
+)
+
 # String fields that are and are not validated as UTF-8: an editions file,
 # and a proto2 file. (Every proto3 string field is validated.)
 proto_library(

@@ -985,7 +985,7 @@ void WolazGenerator::WriteEnum(const EnumDescriptor* e, Printer* p) const {
   }
   p->Print(
       "// True if `value` is the number of one of $name$'s values.\n"
-      "inline bool $name$_IsValid(const std::int32_t value) noexcept {\n",
+      "inline bool $name$_IsValid(const std::int32_t value) noexcept WOLAZ_NONALLOCATING {\n",
       "name", name);
   if (distinct.size() == 1) {
     p->Print("  return value == static_cast<std::int32_t>($name$::$v$);\n",
@@ -1099,7 +1099,7 @@ void WolazGenerator::WriteDecodeParse(const Descriptor* d, Printer* p) const {
       "// lazy::get(). Called by wolaz::decode() and lazy::get().\n"
       "inline ::wolaz::expected<$name$> parse(\n"
       "    const ::wolaz::type_tag<$name$>, const ::wolaz::string_view bytes,\n"
-      "    const std::int32_t depth) noexcept {\n"
+      "    const std::int32_t depth) noexcept WOLAZ_NONALLOCATING {\n"
       "  if (depth > ::wolaz::max_recursion_depth) {\n"
       "    return ::wolaz::err::recursion_limit;\n"
       "  }\n"
@@ -1234,16 +1234,16 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
   // them, which compilers would warn is unused.
   if (UsesContext(d)) {
     p->Print(
-        "  $name$(::wolaz::writer& out, encoder_context& context) noexcept\n"
+        "  $name$(::wolaz::writer& out, encoder_context& context) noexcept WOLAZ_NONALLOCATING\n"
         "      : out_{&out}, ctx_{&context} {}\n",
         "name", EncoderName(d));
   } else if (d->field_count() > 0) {
     p->Print(
-        "  $name$(::wolaz::writer& out, encoder_context&) noexcept\n"
+        "  $name$(::wolaz::writer& out, encoder_context&) noexcept WOLAZ_NONALLOCATING\n"
         "      : out_{&out} {}\n",
         "name", EncoderName(d));
   } else {
-    p->Print("  $name$(::wolaz::writer&, encoder_context&) noexcept {}\n",
+    p->Print("  $name$(::wolaz::writer&, encoder_context&) noexcept WOLAZ_NONALLOCATING {}\n",
              "name", EncoderName(d));
   }
 
@@ -1261,7 +1261,7 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
                  methods.put.at(f), "k", DecodeValueType(key), "fill",
                  FillType(value->message_type()));
       } else {
-        p->Print("  void $put$(const $k$ key, const $v$ value) noexcept;\n",
+        p->Print("  void $put$(const $k$ key, const $v$ value) noexcept WOLAZ_NONALLOCATING;\n",
                  "put", methods.put.at(f), "k", DecodeValueType(key), "v",
                  DecodeValueType(value));
       }
@@ -1291,14 +1291,14 @@ void WolazGenerator::WriteEncoderClass(const Descriptor* d,
           "    $write$\n"
           "  }\n"
           "  // Writes one element, as a record of its own.\n"
-          "  void $add$(const $t$ value) noexcept;\n",
+          "  void $add$(const $t$ value) noexcept WOLAZ_NONALLOCATING;\n",
           "how", f->is_packed() ? "as one packed record" : "one record each",
           "f", fname, "write", write, "t", type, "add", methods.add.at(f));
     } else if (IsMessageLike(f)) {
       p->Print("  void $f$(const $fill$ fill);\n", "f", fname, "fill",
                FillType(f->message_type()));
     } else {
-      p->Print("  void $f$(const $t$ value) noexcept;\n", "f", fname, "t",
+      p->Print("  void $f$(const $t$ value) noexcept WOLAZ_NONALLOCATING;\n", "f", fname, "t",
                DecodeValueType(f));
     }
   }
@@ -1364,7 +1364,7 @@ void WolazGenerator::WriteEncoderMethods(const Descriptor* d,
       } else {
         p->Print(
             "inline void $cls$::$put$(const $k$ key, const $v$ value) "
-            "noexcept {\n",
+            "noexcept WOLAZ_NONALLOCATING {\n",
             "cls", cls, "put", methods.put.at(f), "k", DecodeValueType(key),
             "v", DecodeValueType(value));
       }
@@ -1385,7 +1385,7 @@ void WolazGenerator::WriteEncoderMethods(const Descriptor* d,
       p->Print("}\n\n");
     } else if (f->is_repeated()) {
       p->Print(
-          "inline void $cls$::$add$(const $t$ value) noexcept {\n"
+          "inline void $cls$::$add$(const $t$ value) noexcept WOLAZ_NONALLOCATING {\n"
           "  out_->write_field<$codec$>($n$U, value);\n"
           "}\n\n",
           "cls", cls, "add", methods.add.at(f), "t", DecodeValueType(f),
@@ -1397,14 +1397,14 @@ void WolazGenerator::WriteEncoderMethods(const Descriptor* d,
       p->Print("}\n\n");
     } else if (WritesDefault(f)) {
       p->Print(
-          "inline void $cls$::$f$(const $t$ value) noexcept {\n"
+          "inline void $cls$::$f$(const $t$ value) noexcept WOLAZ_NONALLOCATING {\n"
           "  out_->write_field<$codec$>($n$U, value);\n"
           "}\n\n",
           "cls", cls, "f", fname, "t", DecodeValueType(f), "codec",
           CodecOf(f), "n", n);
     } else {
       p->Print(
-          "inline void $cls$::$f$(const $t$ value) noexcept {\n"
+          "inline void $cls$::$f$(const $t$ value) noexcept WOLAZ_NONALLOCATING {\n"
           "  // No presence: the default value is not written.\n"
           "  if (!::wolaz::is_default_value(value)) {\n"
           "    out_->write_field<$codec$>($n$U, value);\n"

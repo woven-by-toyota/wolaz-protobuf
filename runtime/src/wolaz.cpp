@@ -28,7 +28,8 @@ using detail::varint_payload_mask;
 // number. Rather than recursing, the field numbers of the open groups are
 // kept on a fixed-size stack, bounded by the recursion limit.
 optional<std::size_t> cursor::find_group_end(
-    const std::uint32_t field, const std::int32_t depth) noexcept {
+    const std::uint32_t field, const std::int32_t depth) noexcept
+        WOLAZ_NONALLOCATING {
   std::array<std::uint32_t, static_cast<std::size_t>(max_recursion_depth)>
       open{};
   std::size_t count{0U};
@@ -65,7 +66,8 @@ optional<std::size_t> cursor::find_group_end(
 }
 
 optional<string_view> cursor::read_group(const std::uint32_t field,
-                                         const std::int32_t depth) noexcept {
+                                         const std::int32_t depth) noexcept
+                                             WOLAZ_NONALLOCATING {
   const std::size_t start{pos_};
   const optional<std::size_t> end{find_group_end(field, depth)};
   return end.has_value()
@@ -75,7 +77,7 @@ optional<string_view> cursor::read_group(const std::uint32_t field,
 
 // Encoding
 
-std::size_t varint_size(const std::uint64_t v) noexcept {
+std::size_t varint_size(const std::uint64_t v) noexcept WOLAZ_NONALLOCATING {
   std::size_t size{1U};
   std::uint64_t rest{v >> varint_bits_per_byte};
   while (rest != 0U) {
@@ -85,7 +87,7 @@ std::size_t varint_size(const std::uint64_t v) noexcept {
   return size;
 }
 
-void writer::write_byte(const std::uint32_t byte) noexcept {
+void writer::write_byte(const std::uint32_t byte) noexcept WOLAZ_NONALLOCATING {
   if (failed_ || (remaining() == 0U)) {
     fail();
   } else {
@@ -94,7 +96,8 @@ void writer::write_byte(const std::uint32_t byte) noexcept {
   }
 }
 
-void writer::write_varint_near_end(const std::uint64_t v) noexcept {
+void writer::write_varint_near_end(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   std::uint64_t rest{v};
   while (rest > varint_payload_mask) {
     write_byte(static_cast<std::uint32_t>(rest & varint_payload_mask) |
@@ -105,7 +108,7 @@ void writer::write_varint_near_end(const std::uint64_t v) noexcept {
 }
 
 void writer::put_varint(const std::size_t at, const std::uint64_t v,
-                        const std::size_t width) noexcept {
+                        const std::size_t width) noexcept WOLAZ_NONALLOCATING {
   std::uint64_t rest{v};
   for (std::size_t i{0U}; i < width; ++i) {
     std::uint32_t byte{static_cast<std::uint32_t>(rest & varint_payload_mask)};
@@ -117,7 +120,7 @@ void writer::put_varint(const std::size_t at, const std::uint64_t v,
   }
 }
 
-len_mark writer::begin_len_slow(len_width& guess) noexcept {
+len_mark writer::begin_len_slow(len_width& guess) noexcept WOLAZ_NONALLOCATING {
   // Never reserve more than the widest length that could still fit.
   const std::size_t widest{varint_size(static_cast<std::uint64_t>(remaining()))};
   const std::size_t guessed{guess.guess()};
@@ -130,7 +133,7 @@ len_mark writer::begin_len_slow(len_width& guess) noexcept {
   return len_mark{pos_, width, std::addressof(guess)};
 }
 
-void writer::end_len_slow(const len_mark mark) noexcept {
+void writer::end_len_slow(const len_mark mark) noexcept WOLAZ_NONALLOCATING {
   if (!failed_) {
     const std::size_t length{pos_ - mark.body};
     const std::size_t width{varint_size(static_cast<std::uint64_t>(length))};
@@ -216,7 +219,7 @@ std::size_t utf8_sequence_length(const string_view s,
 
 }  // namespace
 
-bool is_valid_utf8(const string_view s) noexcept {
+bool is_valid_utf8(const string_view s) noexcept WOLAZ_NONALLOCATING {
   bool valid{true};
   std::size_t i{0U};
   while (valid && (i < s.size())) {

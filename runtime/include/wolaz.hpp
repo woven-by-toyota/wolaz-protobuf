@@ -16,6 +16,29 @@
 #include <type_traits>
 #include <utility>
 
+// WOLAZ_NONALLOCATING marks a function that never allocates or frees heap
+// memory, for Clang's function effect analysis (Clang 19 and later):
+// https://clang.llvm.org/docs/FunctionEffectAnalysis.html
+// With -Wfunction-effects, Clang checks that each such function, and
+// everything it calls, does no heap allocation, throws nothing and makes no
+// indirect call to unchecked code. Other compilers do not know the attribute,
+// so for them the macro is empty.
+//
+// Functions that call the caller's code, such as encode() and the encoder
+// methods that take a fill callback, are not marked: what the callback does is
+// up to the caller.
+//
+// A macro, deviating from A16-0-1, because only some compilers have the
+// attribute, and the others warn about it.
+#if defined(__has_cpp_attribute)
+#if __has_cpp_attribute(clang::nonallocating)
+#define WOLAZ_NONALLOCATING [[clang::nonallocating]]
+#endif
+#endif
+#ifndef WOLAZ_NONALLOCATING
+#define WOLAZ_NONALLOCATING
+#endif
+
 // The runtime and the code generated against it are C++14. The newer library
 // types they need, optional and string_view from C++17, span from C++20 and
 // expected from C++23, are provided below as minimal versions in namespace
@@ -42,7 +65,8 @@ namespace detail {
 
 // The length of a NUL-terminated string. constexpr, so that a string_view
 // built from a string literal is constant-initialized.
-constexpr std::size_t c_string_length(const char* const s) noexcept {
+constexpr std::size_t c_string_length(const char* const s) noexcept
+    WOLAZ_NONALLOCATING {
   std::size_t n{0U};
   while (s[n] != '\0') {
     ++n;
@@ -66,11 +90,13 @@ class string_view final {
   using const_iterator = const char*;
   using iterator = const_iterator;
 
-  constexpr string_view() noexcept : data_{nullptr}, size_{0U} {}
+  constexpr string_view() noexcept
+      WOLAZ_NONALLOCATING : data_{nullptr}, size_{0U} {}
   constexpr string_view(const char* const chars, const size_type count) noexcept
+      WOLAZ_NONALLOCATING
       : data_{chars}, size_{count} {}
   // Implicit, like std::string_view's, so that string literals convert.
-  constexpr string_view(const char* const s) noexcept
+  constexpr string_view(const char* const s) noexcept WOLAZ_NONALLOCATING
       : data_{s}, size_{detail::c_string_length(s)} {}
 
   // From any other contiguous char container, such as std::string.
@@ -81,36 +107,47 @@ class string_view final {
                 std::is_convertible<decltype(std::declval<const S&>().data()),
                                     const char*>::value>::type,
             class = decltype(std::declval<const S&>().size())>
-  string_view(const S& s) noexcept : data_{s.data()}, size_{s.size()} {}
+  string_view(const S& s) noexcept
+      WOLAZ_NONALLOCATING : data_{s.data()}, size_{s.size()} {}
 
-  constexpr const char* data() const noexcept { return data_; }
-  constexpr size_type size() const noexcept { return size_; }
-  constexpr size_type length() const noexcept { return size_; }
-  constexpr bool empty() const noexcept { return size_ == 0U; }
+  constexpr const char* data() const noexcept
+      WOLAZ_NONALLOCATING { return data_; }
+  constexpr size_type size() const noexcept
+      WOLAZ_NONALLOCATING { return size_; }
+  constexpr size_type length() const noexcept
+      WOLAZ_NONALLOCATING { return size_; }
+  constexpr bool empty() const noexcept
+      WOLAZ_NONALLOCATING { return size_ == 0U; }
 
   // Pointers into the viewed chars, so a view works with range-for and the
   // standard algorithms. end() is the one use of pointer arithmetic (deviation
   // from M5-0-15). For an empty default-constructed
   // view both are nullptr, and nullptr + 0 is well defined.
-  constexpr const_iterator begin() const noexcept { return data_; }
-  constexpr const_iterator end() const noexcept { return data_ + size_; }
-  constexpr char operator[](const size_type i) const noexcept {
+  constexpr const_iterator begin() const noexcept
+      WOLAZ_NONALLOCATING { return data_; }
+  constexpr const_iterator end() const noexcept
+      WOLAZ_NONALLOCATING { return data_ + size_; }
+  constexpr char operator[](const size_type i) const noexcept
+      WOLAZ_NONALLOCATING {
     return data_[i];
   }
 
   // The `count` chars starting at `pos`. Requires pos + count <= size().
   constexpr string_view substr(const size_type pos,
-                               const size_type count) const noexcept {
+                               const size_type count) const noexcept
+                                   WOLAZ_NONALLOCATING {
     return (count == 0U) ? string_view{} : string_view{&data_[pos], count};
   }
 
   explicit operator std::string() const { return std::string(data_, size_); }
 
-  friend bool operator==(const string_view a, const string_view b) noexcept {
+  friend bool operator==(const string_view a, const string_view b) noexcept
+      WOLAZ_NONALLOCATING {
     return (a.size_ == b.size_) &&
            ((a.size_ == 0U) || (std::memcmp(a.data_, b.data_, a.size_) == 0));
   }
-  friend bool operator!=(const string_view a, const string_view b) noexcept {
+  friend bool operator!=(const string_view a, const string_view b) noexcept
+      WOLAZ_NONALLOCATING {
     return !(a == b);
   }
 
@@ -150,13 +187,15 @@ class span final {
   using pointer = T*;
   using iterator = T*;
 
-  constexpr span() noexcept : data_{nullptr}, size_{0U} {}
+  constexpr span() noexcept WOLAZ_NONALLOCATING : data_{nullptr}, size_{0U} {}
   constexpr span(T* const elements, const size_type count) noexcept
+      WOLAZ_NONALLOCATING
       : data_{elements}, size_{count} {}
 
   // All of `array`.
   template <std::size_t N>
-  constexpr span(T (&array)[N]) noexcept : data_{&array[0]}, size_{N} {}
+  constexpr span(T (&array)[N]) noexcept
+      WOLAZ_NONALLOCATING : data_{&array[0]}, size_{N} {}
 
   // All of `c`'s elements, for a `c` whose data() is a pointer to `T`. A
   // const container only converts to a span of const elements.
@@ -167,25 +206,30 @@ class span final {
                 std::is_convertible<decltype(std::declval<C&>().data()),
                                     T*>::value>::type,
             class = decltype(std::declval<C&>().size())>
-  span(C& c) noexcept : data_{c.data()}, size_{c.size()} {}
+  span(C& c) noexcept WOLAZ_NONALLOCATING : data_{c.data()}, size_{c.size()} {}
   template <class C,
             class = typename std::enable_if<
                 (!std::is_same<C, span>::value) &&
                 std::is_convertible<decltype(std::declval<const C&>().data()),
                                     T*>::value>::type,
             class = decltype(std::declval<const C&>().size())>
-  span(const C& c) noexcept : data_{c.data()}, size_{c.size()} {}
+  span(const C& c) noexcept
+      WOLAZ_NONALLOCATING : data_{c.data()}, size_{c.size()} {}
 
-  constexpr T* data() const noexcept { return data_; }
-  constexpr size_type size() const noexcept { return size_; }
-  constexpr bool empty() const noexcept { return size_ == 0U; }
+  constexpr T* data() const noexcept WOLAZ_NONALLOCATING { return data_; }
+  constexpr size_type size() const noexcept
+      WOLAZ_NONALLOCATING { return size_; }
+  constexpr bool empty() const noexcept
+      WOLAZ_NONALLOCATING { return size_ == 0U; }
 
   // Pointers to the elements, so a span works with range-for and the
   // standard algorithms. end() is pointer arithmetic (deviation from
   // M5-0-15). For an empty default-constructed span
   // both are nullptr, and nullptr + 0 is well defined.
-  constexpr iterator begin() const noexcept { return data_; }
-  constexpr iterator end() const noexcept { return data_ + size_; }
+  constexpr iterator begin() const noexcept
+      WOLAZ_NONALLOCATING { return data_; }
+  constexpr iterator end() const noexcept
+      WOLAZ_NONALLOCATING { return data_ + size_; }
 
  private:
   T* data_;
@@ -197,7 +241,7 @@ class span final {
 // Similar to https://en.cppreference.com/cpp/utility/optional/nullopt_t
 class nullopt_t final {
  public:
-  explicit constexpr nullopt_t(std::int32_t) noexcept {}
+  explicit constexpr nullopt_t(std::int32_t) noexcept WOLAZ_NONALLOCATING {}
 };
 
 // Wolaz C++14 nullopt
@@ -385,24 +429,27 @@ enum class wire_type : std::uint8_t {
 // relies on for its deeply-nested-message cases.
 constexpr std::int32_t max_recursion_depth{100};
 
-constexpr std::int64_t zigzag_decode64(const std::uint64_t v) noexcept {
+constexpr std::int64_t zigzag_decode64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   const std::uint64_t u{(v >> 1U) ^ (~(v & 1U) + 1U)};
   return static_cast<std::int64_t>(u);
 }
-constexpr std::int32_t zigzag_decode32(const std::uint32_t v) noexcept {
+constexpr std::int32_t zigzag_decode32(const std::uint32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   const std::uint32_t u{(v >> 1U) ^ (~(v & 1U) + 1U)};
   return static_cast<std::int32_t>(u);
 }
 
 // The IEEE 754 value with the given bit pattern (deviation from M3-9-3, see
 // runtime/README.md).
-inline float bits_to_float(const std::uint32_t b) noexcept {
+inline float bits_to_float(const std::uint32_t b) noexcept WOLAZ_NONALLOCATING {
   static_assert(sizeof(float) == sizeof(std::uint32_t), "float is not 32-bit");
   float f{0.0F};
   static_cast<void>(std::memcpy(&f, &b, sizeof(f)));
   return f;
 }
-inline double bits_to_double(const std::uint64_t b) noexcept {
+inline double bits_to_double(const std::uint64_t b) noexcept
+    WOLAZ_NONALLOCATING {
   static_assert(sizeof(double) == sizeof(std::uint64_t),
                 "double is not 64-bit");
   double d{0.0};
@@ -412,13 +459,15 @@ inline double bits_to_double(const std::uint64_t b) noexcept {
 
 // The encoding counterparts of the functions above.
 
-constexpr std::uint64_t zigzag_encode64(const std::int64_t v) noexcept {
+constexpr std::uint64_t zigzag_encode64(const std::int64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   const std::uint64_t u{static_cast<std::uint64_t>(v)};
   const std::uint64_t sign{(v < 0) ? std::numeric_limits<std::uint64_t>::max()
                                    : std::uint64_t{0U}};
   return (u << 1U) ^ sign;
 }
-constexpr std::uint32_t zigzag_encode32(const std::int32_t v) noexcept {
+constexpr std::uint32_t zigzag_encode32(const std::int32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   const std::uint32_t u{static_cast<std::uint32_t>(v)};
   const std::uint32_t sign{(v < 0) ? std::numeric_limits<std::uint32_t>::max()
                                    : std::uint32_t{0U}};
@@ -427,24 +476,25 @@ constexpr std::uint32_t zigzag_encode32(const std::int32_t v) noexcept {
 
 // The bit pattern of an IEEE 754 value (deviation from M3-9-3, see
 // runtime/README.md).
-inline std::uint32_t float_to_bits(const float f) noexcept {
+inline std::uint32_t float_to_bits(const float f) noexcept WOLAZ_NONALLOCATING {
   std::uint32_t b{0U};
   static_cast<void>(std::memcpy(&b, &f, sizeof(b)));
   return b;
 }
-inline std::uint64_t double_to_bits(const double d) noexcept {
+inline std::uint64_t double_to_bits(const double d) noexcept
+    WOLAZ_NONALLOCATING {
   std::uint64_t b{0U};
   static_cast<void>(std::memcpy(&b, &d, sizeof(b)));
   return b;
 }
 
 // The number of bytes the varint encoding of `v` takes: 1 to 10.
-std::size_t varint_size(const std::uint64_t v) noexcept;
+std::size_t varint_size(const std::uint64_t v) noexcept WOLAZ_NONALLOCATING;
 
 // Validates that `s` is well-formed UTF-8. Generated code checks a `string`
 // field with this when the field requires it: always in proto3, never in
 // proto2, and in editions as `features.utf8_validation` says.
-bool is_valid_utf8(const string_view s) noexcept;
+bool is_valid_utf8(const string_view s) noexcept WOLAZ_NONALLOCATING;
 
 // The result of cursor::read_tag().
 enum class tag_status : std::uint8_t {
@@ -487,7 +537,8 @@ constexpr std::size_t fixed64_size{8U};
 // The byte at index `i` of `s`, as an unsigned value. The wire format is
 // carried in `char` buffers so that it can be viewed directly from
 // std::string; this is the one place that reinterprets a char as a byte.
-inline std::uint32_t byte_at(const string_view s, const std::size_t i) noexcept {
+inline std::uint32_t byte_at(const string_view s, const std::size_t i) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::uint8_t>(s[i]);
 }
 
@@ -501,47 +552,54 @@ inline std::uint32_t byte_at(const string_view s, const std::size_t i) noexcept 
 
 class cursor final {
  public:
-  constexpr cursor() noexcept : buf_{}, pos_{0U} {}
+  constexpr cursor() noexcept WOLAZ_NONALLOCATING : buf_{}, pos_{0U} {}
   explicit constexpr cursor(const string_view bytes) noexcept
+      WOLAZ_NONALLOCATING
       : buf_{bytes}, pos_{0U} {}
 
-  constexpr bool empty() const noexcept { return pos_ >= buf_.size(); }
-  constexpr std::size_t remaining() const noexcept {
+  constexpr bool empty() const noexcept
+      WOLAZ_NONALLOCATING { return pos_ >= buf_.size(); }
+  constexpr std::size_t remaining() const noexcept WOLAZ_NONALLOCATING {
     return buf_.size() - pos_;
   }
   // The number of bytes read so far.
-  constexpr std::size_t position() const noexcept { return pos_; }
+  constexpr std::size_t position() const noexcept
+      WOLAZ_NONALLOCATING { return pos_; }
 
-  optional<std::uint64_t> read_varint() noexcept;
+  optional<std::uint64_t> read_varint() noexcept WOLAZ_NONALLOCATING;
   // Reads a varint that must fit in 32 bits using no more than five bytes.
   // Tags get this stricter treatment: an overlong encoding whose value happens
   // to land in range is still malformed, and the conformance suite checks it.
-  optional<std::uint32_t> read_varint32_strict() noexcept;
-  optional<std::uint32_t> read_fixed32() noexcept;
-  optional<std::uint64_t> read_fixed64() noexcept;
-  optional<string_view> read_bytes(const std::size_t count) noexcept;
-  optional<string_view> read_len_delim() noexcept;
+  optional<std::uint32_t> read_varint32_strict() noexcept WOLAZ_NONALLOCATING;
+  optional<std::uint32_t> read_fixed32() noexcept WOLAZ_NONALLOCATING;
+  optional<std::uint64_t> read_fixed64() noexcept WOLAZ_NONALLOCATING;
+  optional<string_view> read_bytes(const std::size_t count) noexcept
+      WOLAZ_NONALLOCATING;
+  optional<string_view> read_len_delim() noexcept WOLAZ_NONALLOCATING;
 
-  field_tag read_tag() noexcept;
+  field_tag read_tag() noexcept WOLAZ_NONALLOCATING;
 
   // Advances past the body of a field whose tag was just read. `depth` is the
   // nesting depth of the message the field belongs to, which limits how
   // deeply groups may nest.
-  bool skip_field(const field_tag tag, const std::int32_t depth) noexcept;
+  bool skip_field(const field_tag tag, const std::int32_t depth) noexcept
+      WOLAZ_NONALLOCATING;
 
   // Reads the body of group `field`, whose start tag was just read: the
   // contents up to, but not including, the matching end tag. The cursor
   // ends up after the end tag. `depth` is as for skip_field().
   optional<string_view> read_group(const std::uint32_t field,
-                                   const std::int32_t depth) noexcept;
+                                   const std::int32_t depth) noexcept
+                                       WOLAZ_NONALLOCATING;
 
  private:
   // Skips the body of a field whose wire type is not a group delimiter.
-  bool skip_scalar(const wire_type wire) noexcept;
+  bool skip_scalar(const wire_type wire) noexcept WOLAZ_NONALLOCATING;
   // Skips to the end of group `field`, whose start tag was just read, and
   // returns the position of its end tag.
   optional<std::size_t> find_group_end(const std::uint32_t field,
-                                       const std::int32_t depth) noexcept;
+                                       const std::int32_t depth) noexcept
+                                           WOLAZ_NONALLOCATING;
 
   string_view buf_;
   std::size_t pos_;
@@ -554,7 +612,8 @@ class cursor final {
 // the members directly would make the compiler write the position back to
 // memory after every byte.
 
-inline optional<std::uint64_t> cursor::read_varint() noexcept {
+inline optional<std::uint64_t> cursor::read_varint() noexcept
+    WOLAZ_NONALLOCATING {
   const string_view buf{buf_};
   std::size_t pos{pos_};
   if (pos >= buf.size()) {
@@ -592,7 +651,8 @@ inline optional<std::uint64_t> cursor::read_varint() noexcept {
   return nullopt;  // ran off the end mid-varint
 }
 
-inline optional<std::uint32_t> cursor::read_varint32_strict() noexcept {
+inline optional<std::uint32_t> cursor::read_varint32_strict() noexcept
+    WOLAZ_NONALLOCATING {
   const string_view buf{buf_};
   std::size_t pos{pos_};
   std::uint64_t result{0U};
@@ -623,7 +683,8 @@ inline optional<std::uint32_t> cursor::read_varint32_strict() noexcept {
 // The bytes are combined one by one, little-endian, with constant shifts.
 // That is correct on any host, and compilers merge it into one 4- or 8-byte
 // load; a loop with a variable shift is not merged.
-inline optional<std::uint32_t> cursor::read_fixed32() noexcept {
+inline optional<std::uint32_t> cursor::read_fixed32() noexcept
+    WOLAZ_NONALLOCATING {
   if (remaining() < detail::fixed32_size) {
     return nullopt;
   }
@@ -637,7 +698,8 @@ inline optional<std::uint32_t> cursor::read_fixed32() noexcept {
   return optional<std::uint32_t>{v};
 }
 
-inline optional<std::uint64_t> cursor::read_fixed64() noexcept {
+inline optional<std::uint64_t> cursor::read_fixed64() noexcept
+    WOLAZ_NONALLOCATING {
   if (remaining() < detail::fixed64_size) {
     return nullopt;
   }
@@ -656,7 +718,7 @@ inline optional<std::uint64_t> cursor::read_fixed64() noexcept {
 }
 
 inline optional<string_view> cursor::read_bytes(
-    const std::size_t count) noexcept {
+    const std::size_t count) noexcept WOLAZ_NONALLOCATING {
   if (remaining() < count) {
     return nullopt;
   }
@@ -665,7 +727,8 @@ inline optional<string_view> cursor::read_bytes(
   return optional<string_view>{out};
 }
 
-inline optional<string_view> cursor::read_len_delim() noexcept {
+inline optional<string_view> cursor::read_len_delim() noexcept
+    WOLAZ_NONALLOCATING {
   const optional<std::uint64_t> len{read_varint()};
   if ((!len.has_value()) || (*len > remaining())) {
     return nullopt;
@@ -673,7 +736,7 @@ inline optional<string_view> cursor::read_len_delim() noexcept {
   return read_bytes(static_cast<std::size_t>(*len));
 }
 
-inline field_tag cursor::read_tag() noexcept {
+inline field_tag cursor::read_tag() noexcept WOLAZ_NONALLOCATING {
   field_tag tag{0U, tag_status::malformed, wire_type::varint};
   if (empty()) {
     tag.status = tag_status::end;
@@ -702,7 +765,8 @@ inline field_tag cursor::read_tag() noexcept {
   return tag;
 }
 
-inline bool cursor::skip_scalar(const wire_type wire) noexcept {
+inline bool cursor::skip_scalar(const wire_type wire) noexcept
+    WOLAZ_NONALLOCATING {
   bool ok{false};
   switch (wire) {
     case wire_type::varint:
@@ -727,7 +791,8 @@ inline bool cursor::skip_scalar(const wire_type wire) noexcept {
 }
 
 inline bool cursor::skip_field(const field_tag tag,
-                               const std::int32_t depth) noexcept {
+                               const std::int32_t depth) noexcept
+                                   WOLAZ_NONALLOCATING {
   bool ok{false};
   if (tag.wire == wire_type::sgroup) {
     ok = find_group_end(tag.field, depth).has_value();
@@ -749,13 +814,13 @@ inline bool cursor::skip_field(const field_tag tag,
 // the rest of the message. See DEVELOPMENT.md, "How fields are found".
 class field_span final {
  public:
-  constexpr field_span() noexcept
+  constexpr field_span() noexcept WOLAZ_NONALLOCATING
       : begin_{0U}, end_{0U}, records_{0U}, elements_{0U} {}
 
   // Records one record of the field, occupying [record_begin, record_end) of
   // the message and holding `elements` elements.
   void add(const std::size_t record_begin, const std::size_t record_end,
-           const std::size_t elements) noexcept {
+           const std::size_t elements) noexcept WOLAZ_NONALLOCATING {
     if (records_ == 0U) {
       begin_ = record_begin;
     }
@@ -766,11 +831,14 @@ class field_span final {
 
   // The part of `message` from the start of the first record to the end of
   // the last, which is empty if there were none.
-  constexpr string_view of(const string_view message) const noexcept {
+  constexpr string_view of(const string_view message) const noexcept
+      WOLAZ_NONALLOCATING {
     return message.substr(begin_, end_ - begin_);
   }
-  constexpr std::size_t records() const noexcept { return records_; }
-  constexpr std::size_t elements() const noexcept { return elements_; }
+  constexpr std::size_t records() const noexcept
+      WOLAZ_NONALLOCATING { return records_; }
+  constexpr std::size_t elements() const noexcept
+      WOLAZ_NONALLOCATING { return elements_; }
 
  private:
   std::size_t begin_;
@@ -795,10 +863,11 @@ class field_span final {
 // only affect speed: the bytes written are the same whatever is remembered.
 class len_width final {
  public:
-  constexpr len_width() noexcept : width_{1U} {}
+  constexpr len_width() noexcept WOLAZ_NONALLOCATING : width_{1U} {}
 
-  constexpr std::size_t guess() const noexcept { return width_; }
-  void remember(const std::size_t width) noexcept {
+  constexpr std::size_t guess() const noexcept
+      WOLAZ_NONALLOCATING { return width_; }
+  void remember(const std::size_t width) noexcept WOLAZ_NONALLOCATING {
     width_ = static_cast<std::uint8_t>(width);
   }
 
@@ -822,29 +891,33 @@ struct len_mark {
 class writer final {
  public:
   writer(char* const buffer, const std::size_t capacity) noexcept
+      WOLAZ_NONALLOCATING
       : buf_{buffer}, cap_{capacity}, pos_{0U}, failed_{false} {}
 
-  bool failed() const noexcept { return failed_; }
+  bool failed() const noexcept WOLAZ_NONALLOCATING { return failed_; }
   // The number of bytes written so far.
-  std::size_t size() const noexcept { return pos_; }
+  std::size_t size() const noexcept WOLAZ_NONALLOCATING { return pos_; }
 
-  void write_tag(const std::uint32_t field, const wire_type wire) noexcept;
-  void write_varint(const std::uint64_t v) noexcept;
-  void write_fixed32(const std::uint32_t v) noexcept;
-  void write_fixed64(const std::uint64_t v) noexcept;
-  void write_bytes(const string_view bytes) noexcept;
+  void write_tag(const std::uint32_t field, const wire_type wire) noexcept
+      WOLAZ_NONALLOCATING;
+  void write_varint(const std::uint64_t v) noexcept WOLAZ_NONALLOCATING;
+  void write_fixed32(const std::uint32_t v) noexcept WOLAZ_NONALLOCATING;
+  void write_fixed64(const std::uint64_t v) noexcept WOLAZ_NONALLOCATING;
+  void write_bytes(const string_view bytes) noexcept WOLAZ_NONALLOCATING;
 
   // Starts LEN record `field`: writes its tag and reserves the width `guess`
   // holds for its length.
-  len_mark begin_len(const std::uint32_t field, len_width& guess) noexcept;
+  len_mark begin_len(const std::uint32_t field, len_width& guess) noexcept
+      WOLAZ_NONALLOCATING;
   // Ends the LEN record `mark` started: moves the body if the guessed width
   // was wrong, writes the length, and remembers its width in the guess.
-  void end_len(const len_mark mark) noexcept;
+  void end_len(const len_mark mark) noexcept WOLAZ_NONALLOCATING;
 
   // One field, with its tag.
   template <class Codec>
   void write_field(const std::uint32_t field,
-                   const typename Codec::value_type value) noexcept {
+                   const typename Codec::value_type value) noexcept
+                       WOLAZ_NONALLOCATING {
     write_tag(field, Codec::wire);
     Codec::write(*this, value);
   }
@@ -869,28 +942,30 @@ class writer final {
   }
 
  private:
-  std::size_t remaining() const noexcept { return cap_ - pos_; }
+  std::size_t remaining() const noexcept
+      WOLAZ_NONALLOCATING { return cap_ - pos_; }
   // A failed writer also has no room left, so that fits() needs only one
   // comparison.
-  void fail() noexcept {
+  void fail() noexcept WOLAZ_NONALLOCATING {
     failed_ = true;
     cap_ = pos_;
   }
   // Room for `count` more bytes. False on a writer that has failed, for any
   // `count` above zero.
-  bool fits(const std::size_t count) const noexcept {
+  bool fits(const std::size_t count) const noexcept WOLAZ_NONALLOCATING {
     return remaining() >= count;
   }
-  void write_byte(const std::uint32_t byte) noexcept;
+  void write_byte(const std::uint32_t byte) noexcept WOLAZ_NONALLOCATING;
   // write_varint() near the end of the buffer, one byte at a time.
-  void write_varint_near_end(const std::uint64_t v) noexcept;
+  void write_varint_near_end(const std::uint64_t v) noexcept
+      WOLAZ_NONALLOCATING;
   // begin_len() and end_len() for the cases their inline parts do not
   // handle: near the end of the buffer, and a wrong or wide guess.
-  len_mark begin_len_slow(len_width& guess) noexcept;
-  void end_len_slow(const len_mark mark) noexcept;
+  len_mark begin_len_slow(len_width& guess) noexcept WOLAZ_NONALLOCATING;
+  void end_len_slow(const len_mark mark) noexcept WOLAZ_NONALLOCATING;
   // Writes `v` as a varint of exactly `width` bytes at `at`.
   void put_varint(const std::size_t at, const std::uint64_t v,
-                  const std::size_t width) noexcept;
+                  const std::size_t width) noexcept WOLAZ_NONALLOCATING;
 
   char* buf_;
   std::size_t cap_;
@@ -903,7 +978,8 @@ class writer final {
 // position is written back once per value rather than once per byte. Each
 // checks for room once, up front.
 
-inline void writer::write_varint(const std::uint64_t v) noexcept {
+inline void writer::write_varint(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   if (fits(detail::varint_max_bytes)) {
     char* const out{buf_};
     std::size_t pos{pos_};
@@ -923,7 +999,8 @@ inline void writer::write_varint(const std::uint64_t v) noexcept {
 }
 
 inline void writer::write_tag(const std::uint32_t field,
-                              const wire_type wire) noexcept {
+                              const wire_type wire) noexcept
+                                  WOLAZ_NONALLOCATING {
   write_varint(static_cast<std::uint64_t>(
       (field << detail::tag_wire_type_bits) |
       static_cast<std::uint32_t>(wire)));
@@ -932,7 +1009,8 @@ inline void writer::write_tag(const std::uint32_t field,
 // Most LEN records are short, and their guess is one byte. Those are handled
 // inline; anything else by begin_len_slow() and end_len_slow().
 inline len_mark writer::begin_len(const std::uint32_t field,
-                                  len_width& guess) noexcept {
+                                  len_width& guess) noexcept
+                                      WOLAZ_NONALLOCATING {
   write_tag(field, wire_type::len);
   if ((guess.guess() == 1U) && fits(detail::varint_max_bytes)) {
     ++pos_;
@@ -941,7 +1019,7 @@ inline len_mark writer::begin_len(const std::uint32_t field,
   return begin_len_slow(guess);
 }
 
-inline void writer::end_len(const len_mark mark) noexcept {
+inline void writer::end_len(const len_mark mark) noexcept WOLAZ_NONALLOCATING {
   const std::size_t length{pos_ - mark.body};
   if ((!failed_) && (mark.width == 1U) &&
       (length <= detail::varint_payload_mask)) {
@@ -954,7 +1032,8 @@ inline void writer::end_len(const len_mark mark) noexcept {
 // The bytes are stored one by one, little-endian, with constant shifts.
 // That is correct on any host, and compilers merge it into one 4- or 8-byte
 // store; a loop with a variable shift is not merged.
-inline void writer::write_fixed32(const std::uint32_t v) noexcept {
+inline void writer::write_fixed32(const std::uint32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   if (fits(detail::fixed32_size)) {
     char* const out{&buf_[pos_]};
     out[0] = static_cast<char>(static_cast<std::uint8_t>(v));
@@ -967,7 +1046,8 @@ inline void writer::write_fixed32(const std::uint32_t v) noexcept {
   }
 }
 
-inline void writer::write_fixed64(const std::uint64_t v) noexcept {
+inline void writer::write_fixed64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   if (fits(detail::fixed64_size)) {
     char* const out{&buf_[pos_]};
     out[0] = static_cast<char>(static_cast<std::uint8_t>(v));
@@ -984,7 +1064,8 @@ inline void writer::write_fixed64(const std::uint64_t v) noexcept {
   }
 }
 
-inline void writer::write_bytes(const string_view bytes) noexcept {
+inline void writer::write_bytes(const string_view bytes) noexcept
+    WOLAZ_NONALLOCATING {
   if (!fits(bytes.size())) {
     fail();
   } else if (!bytes.empty()) {
@@ -999,16 +1080,17 @@ inline void writer::write_bytes(const string_view bytes) noexcept {
 // (a proto3 singular field, say) does not encode, as stock protobuf does not.
 // For floating point that means +0.0 exactly: -0.0 is encoded.
 template <class T>
-constexpr bool is_default_value(const T value) noexcept {
+constexpr bool is_default_value(const T value) noexcept WOLAZ_NONALLOCATING {
   return value == T{};
 }
-inline bool is_default_value(const float value) noexcept {
+inline bool is_default_value(const float value) noexcept WOLAZ_NONALLOCATING {
   return float_to_bits(value) == 0U;
 }
-inline bool is_default_value(const double value) noexcept {
+inline bool is_default_value(const double value) noexcept WOLAZ_NONALLOCATING {
   return double_to_bits(value) == 0U;
 }
-inline bool is_default_value(const string_view value) noexcept {
+inline bool is_default_value(const string_view value) noexcept
+    WOLAZ_NONALLOCATING {
   return value.empty();
 }
 
@@ -1033,7 +1115,7 @@ class type_tag final {};
 template <class M>
 class lazy final {
  public:
-  constexpr lazy() noexcept
+  constexpr lazy() noexcept WOLAZ_NONALLOCATING
       : bytes_{},
         parent_{},
         field_{0U},
@@ -1044,6 +1126,7 @@ class lazy final {
   // A single, already-isolated body: one element of a repeated field, or a
   // singular message field that occurred exactly once.
   lazy(const string_view body, const std::int32_t nesting) noexcept
+      WOLAZ_NONALLOCATING
       : bytes_{body},
         parent_{},
         field_{0U},
@@ -1056,7 +1139,7 @@ class lazy final {
   // occurrence.
   lazy(const string_view parent, const std::uint32_t field,
        const std::int32_t nesting, const bool group,
-       const string_view body) noexcept
+       const string_view body) noexcept WOLAZ_NONALLOCATING
       : bytes_{body},
         parent_{parent},
         field_{field},
@@ -1064,13 +1147,14 @@ class lazy final {
         present_{true},
         group_{group} {}
 
-  explicit operator bool() const noexcept { return present_; }
-  bool has_value() const noexcept { return present_; }
+  explicit operator bool() const noexcept
+      WOLAZ_NONALLOCATING { return present_; }
+  bool has_value() const noexcept WOLAZ_NONALLOCATING { return present_; }
 
   // The still-encoded bytes of the final occurrence.
-  string_view bytes() const noexcept { return bytes_; }
+  string_view bytes() const noexcept WOLAZ_NONALLOCATING { return bytes_; }
   // The nesting depth of the submessage.
-  std::int32_t depth() const noexcept { return depth_; }
+  std::int32_t depth() const noexcept WOLAZ_NONALLOCATING { return depth_; }
 
   // Decodes and validates the submessage. Cheap enough to call repeatedly,
   // but each call re-walks the submessage, so hold on to the result if you
@@ -1078,10 +1162,10 @@ class lazy final {
   //
   // Returns an `expected<M>` containing either the decoded submessage, or an error if
   // decoding fails.
-  expected<M> get() const noexcept {
+  expected<M> get() const noexcept WOLAZ_NONALLOCATING {
     return parse(type_tag<M>{}, bytes_, depth_);
   }
-  expected<M> operator*() const noexcept { return get(); }
+  expected<M> operator*() const noexcept WOLAZ_NONALLOCATING { return get(); }
 
   // Calls `f(string_view body)` once per occurrence, in wire order. Decode
   // each body with `internal_decode<M>(body, depth())`, so that it counts
@@ -1158,75 +1242,97 @@ class lazy final {
 
 namespace detail {
 
-constexpr std::int32_t varint_to_int32(const std::uint64_t v) noexcept {
+constexpr std::int32_t varint_to_int32(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::int32_t>(v);
 }
-constexpr std::int64_t varint_to_int64(const std::uint64_t v) noexcept {
+constexpr std::int64_t varint_to_int64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::int64_t>(v);
 }
-constexpr std::uint32_t varint_to_uint32(const std::uint64_t v) noexcept {
+constexpr std::uint32_t varint_to_uint32(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::uint32_t>(v);
 }
-constexpr std::uint64_t varint_to_uint64(const std::uint64_t v) noexcept {
+constexpr std::uint64_t varint_to_uint64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v;
 }
-constexpr std::int32_t varint_to_sint32(const std::uint64_t v) noexcept {
+constexpr std::int32_t varint_to_sint32(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return zigzag_decode32(static_cast<std::uint32_t>(v));
 }
-constexpr std::int64_t varint_to_sint64(const std::uint64_t v) noexcept {
+constexpr std::int64_t varint_to_sint64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return zigzag_decode64(v);
 }
-constexpr bool varint_to_bool(const std::uint64_t v) noexcept {
+constexpr bool varint_to_bool(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v != 0U;
 }
 
-constexpr std::uint32_t fixed32_to_uint32(const std::uint32_t v) noexcept {
+constexpr std::uint32_t fixed32_to_uint32(const std::uint32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v;
 }
-constexpr std::int32_t fixed32_to_int32(const std::uint32_t v) noexcept {
+constexpr std::int32_t fixed32_to_int32(const std::uint32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::int32_t>(v);
 }
-constexpr std::uint64_t fixed64_to_uint64(const std::uint64_t v) noexcept {
+constexpr std::uint64_t fixed64_to_uint64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v;
 }
-constexpr std::int64_t fixed64_to_int64(const std::uint64_t v) noexcept {
+constexpr std::int64_t fixed64_to_int64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::int64_t>(v);
 }
 
 // The encoding direction. A negative int32 is sign-extended to 64 bits, as
 // the wire format requires.
-constexpr std::uint64_t int32_to_varint(const std::int32_t v) noexcept {
+constexpr std::uint64_t int32_to_varint(const std::int32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   const std::int64_t wide{v};
   return static_cast<std::uint64_t>(wide);
 }
-constexpr std::uint64_t int64_to_varint(const std::int64_t v) noexcept {
+constexpr std::uint64_t int64_to_varint(const std::int64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::uint64_t>(v);
 }
-constexpr std::uint64_t uint32_to_varint(const std::uint32_t v) noexcept {
+constexpr std::uint64_t uint32_to_varint(const std::uint32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v;
 }
-constexpr std::uint64_t uint64_to_varint(const std::uint64_t v) noexcept {
+constexpr std::uint64_t uint64_to_varint(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v;
 }
-constexpr std::uint64_t sint32_to_varint(const std::int32_t v) noexcept {
+constexpr std::uint64_t sint32_to_varint(const std::int32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return zigzag_encode32(v);
 }
-constexpr std::uint64_t sint64_to_varint(const std::int64_t v) noexcept {
+constexpr std::uint64_t sint64_to_varint(const std::int64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return zigzag_encode64(v);
 }
-constexpr std::uint64_t bool_to_varint(const bool v) noexcept {
+constexpr std::uint64_t bool_to_varint(const bool v) noexcept
+    WOLAZ_NONALLOCATING {
   return v ? 1U : 0U;
 }
-constexpr std::uint32_t uint32_to_fixed32(const std::uint32_t v) noexcept {
+constexpr std::uint32_t uint32_to_fixed32(const std::uint32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v;
 }
-constexpr std::uint32_t int32_to_fixed32(const std::int32_t v) noexcept {
+constexpr std::uint32_t int32_to_fixed32(const std::int32_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::uint32_t>(v);
 }
-constexpr std::uint64_t uint64_to_fixed64(const std::uint64_t v) noexcept {
+constexpr std::uint64_t uint64_to_fixed64(const std::uint64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return v;
 }
-constexpr std::uint64_t int64_to_fixed64(const std::int64_t v) noexcept {
+constexpr std::uint64_t int64_to_fixed64(const std::int64_t v) noexcept
+    WOLAZ_NONALLOCATING {
   return static_cast<std::uint64_t>(v);
 }
 
@@ -1236,49 +1342,54 @@ namespace codec {
 
 // A field type encoded as a varint, converted to `T` by `Convert` and back
 // by `ToWire`.
-template <class T, T (*Convert)(std::uint64_t), std::uint64_t (*ToWire)(T)>
+// The conversions are template arguments of non-allocating function type:
+// only functions marked WOLAZ_NONALLOCATING convert to them.
+template <class T, T (*Convert)(std::uint64_t) WOLAZ_NONALLOCATING,
+          std::uint64_t (*ToWire)(T) WOLAZ_NONALLOCATING>
 class varint final {
  public:
   using value_type = T;
   static constexpr wire_type wire{wire_type::varint};
   static constexpr bool packable{true};
-  static optional<T> read(cursor& c) noexcept {
+  static optional<T> read(cursor& c) noexcept WOLAZ_NONALLOCATING {
     const optional<std::uint64_t> v{c.read_varint()};
     return v.has_value() ? optional<T>{Convert(*v)} : optional<T>{};
   }
-  static void write(writer& w, const T value) noexcept {
+  static void write(writer& w, const T value) noexcept WOLAZ_NONALLOCATING {
     w.write_varint(ToWire(value));
   }
 };
 
 // A field type encoded as 4 little-endian bytes.
-template <class T, T (*Convert)(std::uint32_t), std::uint32_t (*ToWire)(T)>
+template <class T, T (*Convert)(std::uint32_t) WOLAZ_NONALLOCATING,
+          std::uint32_t (*ToWire)(T) WOLAZ_NONALLOCATING>
 class fixed32 final {
  public:
   using value_type = T;
   static constexpr wire_type wire{wire_type::i32};
   static constexpr bool packable{true};
-  static optional<T> read(cursor& c) noexcept {
+  static optional<T> read(cursor& c) noexcept WOLAZ_NONALLOCATING {
     const optional<std::uint32_t> v{c.read_fixed32()};
     return v.has_value() ? optional<T>{Convert(*v)} : optional<T>{};
   }
-  static void write(writer& w, const T value) noexcept {
+  static void write(writer& w, const T value) noexcept WOLAZ_NONALLOCATING {
     w.write_fixed32(ToWire(value));
   }
 };
 
 // A field type encoded as 8 little-endian bytes.
-template <class T, T (*Convert)(std::uint64_t), std::uint64_t (*ToWire)(T)>
+template <class T, T (*Convert)(std::uint64_t) WOLAZ_NONALLOCATING,
+          std::uint64_t (*ToWire)(T) WOLAZ_NONALLOCATING>
 class fixed64 final {
  public:
   using value_type = T;
   static constexpr wire_type wire{wire_type::i64};
   static constexpr bool packable{true};
-  static optional<T> read(cursor& c) noexcept {
+  static optional<T> read(cursor& c) noexcept WOLAZ_NONALLOCATING {
     const optional<std::uint64_t> v{c.read_fixed64()};
     return v.has_value() ? optional<T>{Convert(*v)} : optional<T>{};
   }
-  static void write(writer& w, const T value) noexcept {
+  static void write(writer& w, const T value) noexcept WOLAZ_NONALLOCATING {
     w.write_fixed64(ToWire(value));
   }
 };
@@ -1322,13 +1433,13 @@ class enum_ final {
   using value_type = E;
   static constexpr wire_type wire{wire_type::varint};
   static constexpr bool packable{true};
-  static optional<E> read(cursor& c) noexcept {
+  static optional<E> read(cursor& c) noexcept WOLAZ_NONALLOCATING {
     const optional<std::uint64_t> v{c.read_varint()};
     return v.has_value()
                ? optional<E>{static_cast<E>(detail::varint_to_int32(*v))}
                : optional<E>{};
   }
-  static void write(writer& w, const E value) noexcept {
+  static void write(writer& w, const E value) noexcept WOLAZ_NONALLOCATING {
     const std::int32_t number{static_cast<std::int32_t>(value)};
     w.write_varint(detail::int32_to_varint(number));
   }
@@ -1341,10 +1452,11 @@ class bytes_ final {
   static constexpr wire_type wire{wire_type::len};
   static constexpr bool packable{false};
   static constexpr bool is_string{true};
-  static optional<string_view> read(cursor& c) noexcept {
+  static optional<string_view> read(cursor& c) noexcept WOLAZ_NONALLOCATING {
     return c.read_len_delim();
   }
-  static void write(writer& w, const string_view value) noexcept {
+  static void write(writer& w, const string_view value) noexcept
+      WOLAZ_NONALLOCATING {
     w.write_varint(static_cast<std::uint64_t>(value.size()));
     w.write_bytes(value);
   }
@@ -1358,12 +1470,13 @@ class string_ final {
   static constexpr wire_type wire{wire_type::len};
   static constexpr bool packable{false};
   static constexpr bool is_string{true};
-  static optional<string_view> read(cursor& c) noexcept {
+  static optional<string_view> read(cursor& c) noexcept WOLAZ_NONALLOCATING {
     const optional<string_view> s{c.read_len_delim()};
     return (s.has_value() && is_valid_utf8(*s)) ? s : optional<string_view>{};
   }
   // Not checked for UTF-8 when encoding, as stock protobuf does not.
-  static void write(writer& w, const string_view value) noexcept {
+  static void write(writer& w, const string_view value) noexcept
+      WOLAZ_NONALLOCATING {
     bytes_::write(w, value);
   }
 };
@@ -1407,7 +1520,8 @@ using wire_tag = std::integral_constant<wire_type, W>;
 // at a few cycles per byte: a malformed run is rare, and is still scanned to
 // its end.
 inline optional<std::size_t> count_packed(const string_view run,
-                                          wire_tag<wire_type::varint>) noexcept {
+                                          wire_tag<wire_type::varint>) noexcept
+                                              WOLAZ_NONALLOCATING {
   std::size_t count{0U};
   // The bytes of the current varint before this one.
   std::uint32_t before{0U};
@@ -1429,13 +1543,15 @@ inline optional<std::size_t> count_packed(const string_view run,
 // Every 4 or 8 bytes are a fixed-width element, so a run is well formed if
 // its length is a multiple of the width.
 inline optional<std::size_t> count_packed(const string_view run,
-                                          wire_tag<wire_type::i32>) noexcept {
+                                          wire_tag<wire_type::i32>) noexcept
+                                              WOLAZ_NONALLOCATING {
   return ((run.size() % fixed32_size) == 0U)
              ? optional<std::size_t>{run.size() / fixed32_size}
              : optional<std::size_t>{};
 }
 inline optional<std::size_t> count_packed(const string_view run,
-                                          wire_tag<wire_type::i64>) noexcept {
+                                          wire_tag<wire_type::i64>) noexcept
+                                              WOLAZ_NONALLOCATING {
   return ((run.size() % fixed64_size) == 0U)
              ? optional<std::size_t>{run.size() / fixed64_size}
              : optional<std::size_t>{};
@@ -1449,7 +1565,8 @@ inline optional<std::size_t> count_packed(const string_view run,
 // of the codec, so this checks the run as C::read() would, element by
 // element, without decoding the values.
 template <class C>
-optional<std::size_t> count_packed(const string_view run) noexcept {
+optional<std::size_t> count_packed(const string_view run) noexcept
+    WOLAZ_NONALLOCATING {
   return detail::count_packed(run, detail::wire_tag<C::wire>{});
 }
 
@@ -1536,7 +1653,7 @@ class subrange_iterator final {
   using pointer = const value_type*;
   using reference = const value_type&;
 
-  subrange_iterator() noexcept
+  subrange_iterator() noexcept WOLAZ_NONALLOCATING
       : outer_{},
         packed_{},
         field_{0U},
@@ -1550,6 +1667,7 @@ class subrange_iterator final {
   // `depth`; or, if `at_end`, the end.
   subrange_iterator(const string_view message, const std::uint32_t field,
                     const std::int32_t depth, const bool at_end) noexcept
+                        WOLAZ_NONALLOCATING
       : outer_{message},
         packed_{},
         field_{field},
@@ -1563,60 +1681,68 @@ class subrange_iterator final {
     }
   }
 
-  reference operator*() const noexcept { return value_; }
-  pointer operator->() const noexcept { return &value_; }
+  reference operator*() const noexcept WOLAZ_NONALLOCATING { return value_; }
+  pointer operator->() const noexcept WOLAZ_NONALLOCATING { return &value_; }
 
-  subrange_iterator& operator++() noexcept {
+  subrange_iterator& operator++() noexcept WOLAZ_NONALLOCATING {
     advance();
     return *this;
   }
-  subrange_iterator operator++(int) noexcept {
+  subrange_iterator operator++(int) noexcept WOLAZ_NONALLOCATING {
     const subrange_iterator copy{*this};
     advance();
     return copy;
   }
 
   friend bool operator==(const subrange_iterator& a,
-                         const subrange_iterator& b) noexcept {
+                         const subrange_iterator& b) noexcept
+                             WOLAZ_NONALLOCATING {
     return (a.done_ || b.done_)
                ? (a.done_ == b.done_)
                : ((a.outer_.position() == b.outer_.position()) &&
                   (a.packed_.position() == b.packed_.position()));
   }
   friend bool operator!=(const subrange_iterator& a,
-                         const subrange_iterator& b) noexcept {
+                         const subrange_iterator& b) noexcept
+                             WOLAZ_NONALLOCATING {
     return !(a == b);
   }
 
   // True if the field data was malformed. Iteration stops at the first bad
   // element, so a caller that must distinguish "ended" from "gave up"
   // checks this after the loop.
-  bool failed() const noexcept { return failed_; }
+  bool failed() const noexcept WOLAZ_NONALLOCATING { return failed_; }
 
  private:
   using packable = bool_constant<Codec::packable>;
 
-  void advance() noexcept;
+  void advance() noexcept WOLAZ_NONALLOCATING;
 
   // Handles an occurrence of the field. Returns true once advance() is
   // finished, false to keep scanning.
-  bool take(const field_tag tag) noexcept;
+  bool take(const field_tag tag) noexcept WOLAZ_NONALLOCATING;
 
   // The parts of advance() that only some codecs can compile, chosen by
   // overload: packed runs exist only for packable codecs, and each element
   // kind is read differently.
-  bool resume_packed(std::true_type) noexcept;
-  bool resume_packed(std::false_type) noexcept { return false; }
+  bool resume_packed(std::true_type) noexcept WOLAZ_NONALLOCATING;
+  bool resume_packed(std::false_type) noexcept
+      WOLAZ_NONALLOCATING { return false; }
   enum class packed_start : std::uint8_t { not_packed, started, empty_run };
-  packed_start start_packed(const wire_type wire, std::true_type) noexcept;
-  packed_start start_packed(const wire_type, std::false_type) noexcept {
+  packed_start start_packed(const wire_type wire, std::true_type) noexcept
+      WOLAZ_NONALLOCATING;
+  packed_start start_packed(const wire_type, std::false_type) noexcept
+      WOLAZ_NONALLOCATING {
     return packed_start::not_packed;
   }
-  void read_packed() noexcept;
-  void read_element(const field_tag, detail::message_element) noexcept;
-  void read_element(const field_tag tag, detail::group_element) noexcept;
-  void read_element(const field_tag, detail::scalar_element) noexcept;
-  void fail() noexcept {
+  void read_packed() noexcept WOLAZ_NONALLOCATING;
+  void read_element(const field_tag, detail::message_element) noexcept
+      WOLAZ_NONALLOCATING;
+  void read_element(const field_tag tag, detail::group_element) noexcept
+      WOLAZ_NONALLOCATING;
+  void read_element(const field_tag, detail::scalar_element) noexcept
+      WOLAZ_NONALLOCATING;
+  void fail() noexcept WOLAZ_NONALLOCATING {
     failed_ = true;
     done_ = true;
   }
@@ -1651,13 +1777,13 @@ class subrange final {
   using value_type = typename codec_type::value_type;
   using iterator = subrange_iterator<codec_type>;
 
-  constexpr subrange() noexcept
+  constexpr subrange() noexcept WOLAZ_NONALLOCATING
       : msg_{}, field_{0U}, depth_{0}, count_{} {}
 
   // Field `field` of `message`, a message at nesting depth `depth`. The
   // whole message is scanned for the field's records, and size() counts them.
   subrange(const string_view message, const std::uint32_t field,
-           const std::int32_t depth = 0) noexcept
+           const std::int32_t depth = 0) noexcept WOLAZ_NONALLOCATING
       : msg_{message}, field_{field}, depth_{depth}, count_{} {}
 
   // As above, for a field whose records parse() has already found: only
@@ -1665,23 +1791,25 @@ class subrange final {
   // count. This is what generated code uses.
   subrange(const string_view message, const std::uint32_t field,
            const std::int32_t depth, const field_span span) noexcept
+               WOLAZ_NONALLOCATING
       : msg_{span.of(message)},
         field_{field},
         depth_{depth},
         count_{span.elements()} {}
 
-  iterator begin() const noexcept {
+  iterator begin() const noexcept WOLAZ_NONALLOCATING {
     return iterator{msg_, field_, depth_, msg_.empty()};
   }
-  iterator end() const noexcept { return iterator{msg_, field_, depth_, true}; }
+  iterator end() const noexcept
+      WOLAZ_NONALLOCATING { return iterator{msg_, field_, depth_, true}; }
 
-  bool empty() const noexcept {
+  bool empty() const noexcept WOLAZ_NONALLOCATING {
     return count_.has_value() ? (*count_ == 0U) : (begin() == end());
   }
 
   // O(1) for a subrange from generated code. Otherwise it walks the field,
   // which is O(n) in the size of the message.
-  std::size_t size() const noexcept {
+  std::size_t size() const noexcept WOLAZ_NONALLOCATING {
     return count_.has_value()
                ? *count_
                : static_cast<std::size_t>(std::distance(begin(), end()));
@@ -1689,7 +1817,7 @@ class subrange final {
 
   // The bytes the iterator scans: the field's span of the message, or the
   // whole message.
-  string_view bytes() const noexcept { return msg_; }
+  string_view bytes() const noexcept WOLAZ_NONALLOCATING { return msg_; }
 
  private:
   string_view msg_;
@@ -1699,7 +1827,7 @@ class subrange final {
 };
 
 template <class Codec>
-void subrange_iterator<Codec>::advance() noexcept {
+void subrange_iterator<Codec>::advance() noexcept WOLAZ_NONALLOCATING {
   // Continue a packed run if one is in progress.
   bool finished{resume_packed(packable{})};
   while ((!finished) && (!done_)) {
@@ -1718,7 +1846,8 @@ void subrange_iterator<Codec>::advance() noexcept {
 }
 
 template <class Codec>
-bool subrange_iterator<Codec>::take(const field_tag tag) noexcept {
+bool subrange_iterator<Codec>::take(const field_tag tag) noexcept
+    WOLAZ_NONALLOCATING {
   bool finished{true};
   // A packable field arriving length-delimited is a packed run.
   const packed_start start{start_packed(tag.wire, packable{})};
@@ -1741,7 +1870,8 @@ bool subrange_iterator<Codec>::take(const field_tag tag) noexcept {
 // Returns true if advance() is finished: either the next element of the run
 // was read, or the run was malformed.
 template <class Codec>
-bool subrange_iterator<Codec>::resume_packed(std::true_type) noexcept {
+bool subrange_iterator<Codec>::resume_packed(std::true_type) noexcept
+    WOLAZ_NONALLOCATING {
   bool finished{false};
   if (!in_packed_) {
     // No run in progress.
@@ -1758,7 +1888,8 @@ bool subrange_iterator<Codec>::resume_packed(std::true_type) noexcept {
 template <class Codec>
 typename subrange_iterator<Codec>::packed_start
 subrange_iterator<Codec>::start_packed(const wire_type wire,
-                                       std::true_type) noexcept {
+                                       std::true_type) noexcept
+                                           WOLAZ_NONALLOCATING {
   packed_start start{packed_start::not_packed};
   if (wire == wire_type::len) {
     const optional<string_view> payload{outer_.read_len_delim()};
@@ -1778,7 +1909,7 @@ subrange_iterator<Codec>::start_packed(const wire_type wire,
 }
 
 template <class Codec>
-void subrange_iterator<Codec>::read_packed() noexcept {
+void subrange_iterator<Codec>::read_packed() noexcept WOLAZ_NONALLOCATING {
   const optional<value_type> v{Codec::read(packed_)};
   if (v.has_value()) {
     value_ = *v;
@@ -1790,7 +1921,7 @@ void subrange_iterator<Codec>::read_packed() noexcept {
 // Repeated submessage: hand back the undecoded bytes.
 template <class Codec>
 void subrange_iterator<Codec>::read_element(
-    const field_tag, detail::message_element) noexcept {
+    const field_tag, detail::message_element) noexcept WOLAZ_NONALLOCATING {
   const optional<string_view> payload{outer_.read_len_delim()};
   if (payload.has_value()) {
     value_ = value_type{*payload, depth_ + 1};
@@ -1802,7 +1933,8 @@ void subrange_iterator<Codec>::read_element(
 // Repeated group: the body runs to the matching end tag.
 template <class Codec>
 void subrange_iterator<Codec>::read_element(const field_tag tag,
-                                            detail::group_element) noexcept {
+                                            detail::group_element) noexcept
+                                                WOLAZ_NONALLOCATING {
   const optional<string_view> payload{outer_.read_group(tag.field, depth_)};
   if (payload.has_value()) {
     value_ = value_type{*payload, depth_ + 1};
@@ -1813,7 +1945,7 @@ void subrange_iterator<Codec>::read_element(const field_tag tag,
 
 template <class Codec>
 void subrange_iterator<Codec>::read_element(
-    const field_tag, detail::scalar_element) noexcept {
+    const field_tag, detail::scalar_element) noexcept WOLAZ_NONALLOCATING {
   const optional<value_type> v{Codec::read(outer_)};
   if (v.has_value()) {
     value_ = *v;
@@ -2067,14 +2199,15 @@ filter_transform_view<RangeInput, Output> filter_transform(
 // lazy's depth().
 template <class M>
 expected<M> internal_decode(const span<const char> bytes,
-                            const std::int32_t depth) noexcept {
+                            const std::int32_t depth) noexcept
+                                WOLAZ_NONALLOCATING {
   return parse(type_tag<M>{}, string_view{bytes.data(), bytes.size()},
                depth);
 }
 
 // Decodes a top-level message, at depth 0, from `bytes`.
 template <class M>
-expected<M> decode(const span<const char> bytes) noexcept {
+expected<M> decode(const span<const char> bytes) noexcept WOLAZ_NONALLOCATING {
   return internal_decode<M>(bytes, 0);
 }
 

@@ -31,7 +31,8 @@ Protobuf.
 - **Clang and GCC.** Clang is the main compiler, as in protobuf's own Linux
   CI, and GCC is tested too; see [Compilers](#compilers). On Ubuntu,
   `sudo apt install clang` (GCC is usually already installed). Tested with
-  Clang 18.1 and GCC 13.3.
+  Clang 18.1 and GCC 13.3. Clang 20, for `--config=clang20`, is optional:
+  `sudo apt install clang-20`.
 
 Everything else — protobuf 36.2, `protoc`, abseil, the conformance test
 runner — comes from the Bazel Central Registry and is built from source by
@@ -51,7 +52,7 @@ builds are incremental.
 | `bazel/` | `wolaz_proto_library`, the aspect behind it, shared copts, a platform per compiler |
 | `runtime/` | the library users include; see `runtime/README.md` |
 | `runtime/test/` | `runtime_test` |
-| `test/` | `example_test`, `road_testwork_decode`, `road_testwork_encode` and `cpp14_test`, with the `.proto` files they use |
+| `test/` | `example_test`, `road_testwork_decode`, `road_testwork_encode`, `cpp14_test` and `allocation_test`, with the `.proto` files they use; see `test/README.md` |
 | `docs/` | user documentation: `ENCODE.md` |
 | `plugin/` | `protoc-gen-wolaz` and its `proto_lang_toolchain`; see `plugin/README.md` |
 | `conformance/` | the two conformance testees and their failure lists; see `conformance/README.md` |
@@ -163,6 +164,56 @@ analysis cache, which takes a few seconds.
 
 `bazel-bin` and `bazel-testlogs` point at the directories of the most recent
 build, so they switch with the compiler too.
+
+### Clang 20 and the function effect analysis
+
+`--config=clang20` builds with Clang 20, which has Clang's
+[function effect analysis](https://clang.llvm.org/docs/FunctionEffectAnalysis.html);
+Clang 18 does not. On Ubuntu, `sudo apt install clang-20`, beside the default
+`clang`.
+
+```sh
+bazel test --config=clang20 //...
+```
+
+Clang 20 builds into its own directories, `bazel-out/clang20-fastbuild` and
+so on, like the other compilers.
+
+## Checking that Wolaz does not allocate
+
+Two checks back the claim that Wolaz decodes and encodes without heap
+allocation.
+
+**At compile time, with Clang 20.** Functions in the runtime and the generated
+code are marked `WOLAZ_NONALLOCATING`, which is `[[clang::nonallocating]]` on
+compilers that have it and nothing on the others. With `--config=clang20`,
+which adds `-Wfunction-effects`, Clang checks that each marked function, and
+everything it calls, to any depth, does not allocate or free heap memory,
+throw, use `thread_local` variables, or call through a function pointer to
+unmarked code. `-Werror` makes any violation a build error, with notes
+showing where the allocation is. Templates are checked where they are used,
+so every generated message type in the build, including the conformance
+suite's, is checked.
+
+What is marked: decoding (`decode()`, `internal_decode()`, every generated
+`parse()`, `lazy::get()`, `subrange` and its iterator, `cursor`), and the
+encoder's own work (`writer`, and the generated encoder methods that take a
+value). What is not: functions that call the caller's code, which is the
+caller's business. These are `encode()` and `internal_encode()`, which call
+the fill callback; the generated encoder methods that take a fill callback or
+a range; `lazy::for_each_occurrence()`; `function_ref`; `filter_transform`;
+and `optional` and `expected`, whose `T` may be any type.
+
+**At run time, with any compiler.** `//test:allocation_test` replaces the
+global `operator new` and, on glibc without a sanitizer, `malloc`, `calloc`,
+`realloc` and `aligned_alloc`, with versions that count their calls. It
+decodes test messages, reading every field to every depth, including
+recursive, repeated, map and oneof fields, and encodes them again, callbacks
+included, into fixed buffers, and checks that the count did not change. It
+also checks malformed input, a buffer too small, and that the counter counts.
+
+Neither is a formal proof. The function effect analysis has known gaps, and
+the run-time test covers only the inputs it runs.
 
 ## Sanitizers
 
@@ -596,6 +647,7 @@ Wolaz deviates from these rules:
 | M5-2-8, conversion from `void*` to an object pointer | `function_ref` | Type erasure: the callable is stored as a `const void*` and cast back to its own type in the one function that calls it. |
 | A12-1-4, single-argument constructors of fundamental type are explicit | `optional(const T&)` | Implicit for every `T`, like `std::optional`, so that `optional<int> x = 3` and passing `5` where an `optional<int>` is expected work. |
 | A16-0-1, preprocessor only for includes | `#if __cplusplus` around the `err` definitions | C++14 needs out-of-class definitions of the `constexpr` static members, and C++17 deprecates them. |
+| A16-0-1, preprocessor only for includes | `WOLAZ_NONALLOCATING` | `[[clang::nonallocating]]` exists only in Clang 19 and later, and other compilers warn about an attribute they do not know, so it is defined only where `__has_cpp_attribute` says the compiler has it. |
 | M11-0-1, A11-0-1, public data in a non-POD type | every generated `decode::M` | The public aggregate is the API. The structs meet A11-0-2 (public data only, no member functions), and are trivially copyable, but default member initializers make them non-POD, which keeps a default-constructed message valid. |
 | A8-5-2, brace initialization | member initializers of generic `T` in `optional` and `expected` | `value_(value)` uses parentheses, because braces would pick an `std::initializer_list` constructor of `T` where one exists. |
 
