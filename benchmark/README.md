@@ -141,19 +141,22 @@ reports anything else, such as oneofs, maps and groups, as an error.
 The encoding benchmark runner populates a Stock Google message datastructure, and then starts the clock for encoding
 that datastructure to the buffer. Stock and Wolaz both walk this datastructure and write it to the buffer.
 
+### Wolaz Encoding is Zero-Copy
+
 This is not really a good measurement to compare Stock against Wolaz, because in a real application Wolaz
 skips the step of populating a Stock Google message datastructure. A Wolaz app would walk the app's native datastructure
-and write directly to the buffer, with no intermediate message datastructure.
+and write directly to the buffer, with no intermediate message datastructure. If your app has native datastructures
+then you can expect a performance improvement from Wolaz beyond what these benchmarks measure.
 
 ```mermaid
 block-beta
   %% A grid of six columns: each `space` is an empty cell, so the boxes of each
   %% kind line up in a column whichever renderer draws it.
   columns 6
-  t3["Stock<br/>Fleetbench<br/>workflow"] space:2 pb3["Google<br/>Protobuf<br/>datastructures"] space buf3["output buffer"]
-  t4["Wolaz<br/>Fleetbench<br/>workflow"] space:2 pb4["Google<br/>Protobuf<br/>datastructures"] space buf4["output buffer"]
-  t1["Stock<br/>production<br/>workflow"] app1["App<br/>native<br/>datastructures"] space pb1["Google<br/>Protobuf<br/>datastructures"] space buf1["output buffer"]
-  t2["Wolaz<br/>production<br/>workflow"] app2["App<br/>native<br/>datastructures"] space:3 buf2["output buffer"]
+  t3["Fleetbench<br/>Stock<br/>workflow"] space:2 pb3["Google<br/>Protobuf<br/>datastructures"] space buf3["output buffer"]
+  t4["Fleetbench<br/>Wolaz<br/>workflow"] space:2 pb4["Google<br/>Protobuf<br/>datastructures"] space buf4["output buffer"]
+  t1["Application<br/>Stock<br/>workflow"] app1["Application<br/>native<br/>datastructures"] space pb1["Google<br/>Protobuf<br/>datastructures"] space buf1["output buffer"]
+  t2["Application<br/>Wolaz<br/>workflow"] app2["Application<br/>native<br/>datastructures"] space:3 buf2["output buffer"]
 
   pb3 -- "encode to" --> buf3
   pb4 -- "encode to" --> buf4
@@ -169,3 +172,71 @@ block-beta
 
 The Wolaz decoding benchmark testee `Walk()`s the entire message, instantiating every nested message `struct` and
 dereferencing the iterator for every repeated field.
+
+### Wolaz Decoding is Zero-Copy
+
+In a real production application, Stock decodes into a Google Protobuf
+message datastructure, and the app then copies what it needs from that into its own native datastructures.
+A Wolaz app reads the decoded fields straight into its native datastructures, with no intermediate copy to a
+Protobuf message datastructure. Fleetbench measures only the decoding, so neither benchmark includes the app's own datastructures.
+If your app has native datastructures
+then you can expect a performance improvement from Wolaz beyond what these benchmarks measure.
+
+```mermaid
+block-beta
+  %% A grid of six columns: each `space` is an empty cell, so the boxes of each
+  %% kind line up in a column whichever renderer draws it.
+  columns 6
+  dt3["Fleetbench<br/>Stock<br/>workflow"] dbuf3["input buffer"] space dpb3["Google<br/>Protobuf<br/>datastructures"] space:2
+  dt4["Fleetbench<br/>Wolaz<br/>workflow"] dbuf4["input buffer"] space dread4["every field<br/>read, then<br/>discarded"] space:2
+  dt1["Application<br/>Stock<br/>workflow"] dbuf1["input buffer"] space dpb1["Google<br/>Protobuf<br/>datastructures"] space dapp1["Application<br/>native<br/>datastructures"]
+  dt2["Application<br/>Wolaz<br/>workflow"] dbuf2["input buffer"] space:3 dapp2["Application<br/>native<br/>datastructures"]
+
+  dbuf3 -- "decode to" --> dpb3
+  dbuf4 -- "decode and<br>Walk()" --> dread4
+  dbuf1 -- "decode to" --> dpb1
+  dpb1 -. "copy to<br>(not measured<br>by Fleetbench)" .-> dapp1
+  dbuf2 -- "decode to" --> dapp2
+
+  classDef title fill:none,stroke:none,font-weight:bold
+  class dt1,dt2,dt3,dt4 title
+```
+
+### Message3
+
+The **Message3** decode benchmark is about decoding a long run of packed repeated int64 fields.
+
+Stock does this in 1 pass.
+
+Wolaz does this in 2 passes. The reason for that is for ergonomics of the API.
+
+The API that Wolaz provides for packed repeated scalar fields is a `begin()` `end()` iterator pair.
+The iterator dereferences to the scalar type. So when you are iterating over packed repeated `int64` fields
+and you dereference the iterator, you get a C++ `int64_t`.
+
+```c++
+for (int64_t const field_int64: message.repeated_field) {
+  int64_t const x = field_int64;
+```
+
+The `int64` is encoded as a
+[VARINT](https://protobuf.dev/programming-guides/encoding/#structure), and decoding a VARINT may fail with a decoding error. So in the 1st pass Wolaz checks that all VARINTs are correctly encoded, and after that it gives the iterator pair
+to the user so the user can iterate and decode on the 2nd pass. (We also save the count from the 1st pass so that `subrange::size()` is *O(1)*.)
+
+We could skip the 1st pass, but we would have to complicate the API so that when you dereference an iterator to an
+`int64` field then you get an `expected<int64_t>`.
+
+```c++
+for (expected<int64_t> const field_int64: message.repeated_field) {
+  if (!field_int64) return field_int64.error();
+  int64_t const x = *field_int64;
+```
+
+Or we could require the user to always check `subrange_iterator::failed()`, in which case the user couldn't even use the
+range-for syntax.
+
+All of these solutions are awkward and clumsy and they would complicate the usage guides 
+so we haven't done any of them.
+
+The point of Wolaz is that it's non-allocating, not that it's fast. But we would like Wolaz to be fast, so maybe it would be
+worth it to complicate the packed repeated scalar field decode API and get better numbers on this benchmark.
