@@ -2,6 +2,14 @@
 
 ## Unreleased changes
 
+## v1.0.2
+
+__2026-12-14__
+
+- Change default development compiler from GCC to Clang by James Brock.
+- Add `[[nonallocating]]` clang-20 attributes for static analysis during test
+  compilation by James Brock.
+
 ## v1.0.1
 
 __2026-12-13__
