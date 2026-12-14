@@ -130,7 +130,8 @@ def format_number(value: float, unit: str) -> str:
 
 
 def chart(title: str, bars: list[tuple[str, float]]) -> str:
-    """A horizontal bar chart of (label, MiB/s), as SVG."""
+    """A horizontal bar chart of (label, MiB/s), as SVG. `bars` must not be
+    empty: the axis is scaled to the largest bar."""
     bar_h = 24
     bar_gap = 6
     label_w = 120
@@ -202,6 +203,13 @@ def shown(spec: dict) -> list[str]:
     return [v for v in spec["variants"] if v not in NOT_SHOWN]
 
 
+def shown_bars(spec: dict, row: dict[str, float]) -> list[tuple[str, float]]:
+    """The (variant, MiB/s) bars of one message's chart: its results for the
+    variants that are shown. Empty if it has none, for example a message
+    with results only for variants in NOT_SHOWN, which gets no chart."""
+    return [(v, row[v]) for v in shown(spec) if v in row]
+
+
 def chart_name(operation: str, message: str) -> str:
     return f"{OPERATIONS[operation]['slug']}-{message.lower()}.svg"
 
@@ -269,9 +277,13 @@ def result_md(results: Results, cpu_model: str | None) -> str:
 
     for operation, spec in OPERATIONS.items():
         by_message = results.throughput.get(operation, {})
-        if not by_message:
+        # Only the messages that have a chart, so that every chart linked
+        # below exists.
+        messages = sorted((m for m in by_message
+                           if shown_bars(spec, by_message[m])),
+                          key=message_key)
+        if not messages:
             continue
-        messages = sorted(by_message, key=message_key)
         variants = shown(spec)
         out += [f"## {spec['title']}", ""]
         out.append("| Message | " + " | ".join(f"`{v}`" for v in variants) + " |")
@@ -313,7 +325,9 @@ def write_outputs(results: Results, out_dir: Path,
     written = []
     for operation, spec in OPERATIONS.items():
         for message, row in results.throughput.get(operation, {}).items():
-            bars = [(v, row[v]) for v in shown(spec) if v in row]
+            bars = shown_bars(spec, row)
+            if not bars:
+                continue  # nothing to draw: chart() needs at least one bar
             path = charts_dir / chart_name(operation, message)
             path.write_text(chart(f"{spec['title']}: {message}", bars))
             written.append(path)

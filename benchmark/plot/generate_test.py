@@ -96,6 +96,35 @@ class OutputTest(unittest.TestCase):
             self.assertIn(">Wolaz<", svg)
             self.assertNotIn("WolazContext", svg)
 
+    def test_message_with_only_hidden_variants_gets_no_chart(self):
+        # Message3 has a result only for a variant that is not shown, so it
+        # has nothing to chart: it gets no chart, and RESULT.md neither
+        # lists it nor links to a chart for it.
+        data = dict(SAMPLE, benchmarks=SAMPLE["benchmarks"] + [
+            run("BM_Encode/Message3/WolazContext", 700, "median")])
+        with tempfile.TemporaryDirectory() as tmp:
+            results_json = Path(tmp) / "results.json"
+            results_json.write_text(json.dumps(data))
+            written = generate.generate(results_json, Path(tmp))
+            self.assertNotIn("encode-message3.svg", [p.name for p in written])
+            md = (Path(tmp) / "RESULT.md").read_text()
+            self.assertNotIn("Message3", md)
+            self.assertIn("encode-message2.svg", md)
+
+    def test_operation_with_only_hidden_variants_gets_no_section(self):
+        data = dict(SAMPLE, benchmarks=[
+            run("BM_Encode/Message2/WolazContext", 600, "median"),
+            run("BM_Decode/Message2/Wolaz", 50, "median")])
+        with tempfile.TemporaryDirectory() as tmp:
+            results_json = Path(tmp) / "results.json"
+            results_json.write_text(json.dumps(data))
+            written = generate.generate(results_json, Path(tmp))
+            self.assertEqual(sorted(p.name for p in written),
+                             ["RESULT.md", "decode-message2.svg"])
+            md = (Path(tmp) / "RESULT.md").read_text()
+            self.assertNotIn("## Encode", md)
+            self.assertIn("## Decode", md)
+
     def test_refuses_debug_build(self):
         data = dict(SAMPLE, context=dict(SAMPLE["context"],
                                          library_build_type="debug"))
