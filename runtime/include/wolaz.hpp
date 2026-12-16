@@ -514,6 +514,11 @@ struct field_tag {
 
 namespace detail {
 
+class validated_field_span_t;
+struct validated_access;
+template <class Codec>
+class validated_packed_count;
+
 // Varints carry seven bits per byte, low group first. The high bit of each
 // byte says whether another byte follows.
 constexpr std::uint64_t varint_payload_mask{0x7FU};
@@ -593,6 +598,8 @@ class cursor final {
                                        WOLAZ_NONALLOCATING;
 
  private:
+  friend struct detail::validated_access;
+
   // Skips the body of a field whose wire type is not a group delimiter.
   bool skip_scalar(const wire_type wire) noexcept WOLAZ_NONALLOCATING;
   // Skips to the end of group `field`, whose start tag was just read, and
@@ -604,6 +611,41 @@ class cursor final {
   string_view buf_;
   std::size_t pos_;
 };
+
+namespace detail {
+
+// Reads a varint that count_packed() has already validated.
+struct validated_access final {
+  static std::uint64_t read_varint(cursor& c) noexcept WOLAZ_NONALLOCATING {
+    const string_view bytes{c.buf_};
+    std::size_t pos{c.pos_};
+    const std::uint32_t first{byte_at(bytes, pos)};
+    ++pos;
+    if ((first & varint_continuation_bit) == 0U) {
+      c.pos_ = pos;
+      return first;
+    }
+    std::uint64_t value{first & varint_payload_mask};
+    std::uint32_t shift{varint_bits_per_byte};
+    std::uint32_t byte{0U};
+    do {
+      byte = byte_at(bytes, pos);
+      ++pos;
+      value |= static_cast<std::uint64_t>(byte & varint_payload_mask) << shift;
+      if ((byte & varint_continuation_bit) != 0U) {
+        shift += varint_bits_per_byte;
+      }
+    } while ((byte & varint_continuation_bit) != 0U);
+    c.pos_ = pos;
+    return value;
+  }
+
+  template <class Codec>
+  static typename Codec::value_type read_value(cursor& c) noexcept
+      WOLAZ_NONALLOCATING;
+};
+
+}  // namespace detail
 
 // The readers every decode spends its time in are defined here rather than
 // in wolaz.cpp, so that they can be inlined into generated parse() functions
@@ -815,19 +857,25 @@ inline bool cursor::skip_field(const field_tag tag,
 class field_span final {
  public:
   constexpr field_span() noexcept WOLAZ_NONALLOCATING
-      : begin_{0U}, end_{0U}, records_{0U}, elements_{0U} {}
+      : begin_{0U}, end_{0U}, records_{0U}, elements_{0U}, validated_{true} {}
 
   // Records one record of the field, occupying [record_begin, record_end) of
   // the message and holding `elements` elements.
   void add(const std::size_t record_begin, const std::size_t record_end,
            const std::size_t elements) noexcept WOLAZ_NONALLOCATING {
-    if (records_ == 0U) {
-      begin_ = record_begin;
-    }
-    end_ = record_end;
-    ++records_;
-    elements_ += elements;
+    add_record(record_begin, record_end, elements);
+    validated_ = false;
   }
+
+  template <class Codec>
+  void add_validated(const string_view message, const std::uint32_t field,
+                     const std::size_t record_begin,
+                     const std::size_t record_end,
+                     const detail::validated_packed_count<Codec>& count) noexcept
+                         WOLAZ_NONALLOCATING;
+
+  constexpr bool all_records_validated() const noexcept
+      WOLAZ_NONALLOCATING { return validated_; }
 
   // The part of `message` from the start of the first record to the end of
   // the last, which is empty if there were none.
@@ -841,10 +889,20 @@ class field_span final {
       WOLAZ_NONALLOCATING { return elements_; }
 
  private:
+  void add_record(const std::size_t record_begin, const std::size_t record_end,
+                  const std::size_t elements) noexcept WOLAZ_NONALLOCATING {
+    if (records_ == 0U) {
+      begin_ = record_begin;
+    }
+    end_ = record_end;
+    ++records_;
+    elements_ += elements;
+  }
   std::size_t begin_;
   std::size_t end_;
   std::size_t records_;
   std::size_t elements_;
+  bool validated_;
 };
 
 // len_width: the guess for the width of one field's LEN prefix
@@ -1355,6 +1413,12 @@ class varint final {
     const optional<std::uint64_t> v{c.read_varint()};
     return v.has_value() ? optional<T>{Convert(*v)} : optional<T>{};
   }
+ private:
+  friend struct detail::validated_access;
+  static T read_validated(cursor& c) noexcept WOLAZ_NONALLOCATING {
+    return Convert(detail::validated_access::read_varint(c));
+  }
+ public:
   static void write(writer& w, const T value) noexcept WOLAZ_NONALLOCATING {
     w.write_varint(ToWire(value));
   }
@@ -1508,6 +1572,12 @@ class group_ final {
 
 namespace detail {
 
+template <class Codec>
+typename Codec::value_type validated_access::read_value(cursor& c) noexcept
+    WOLAZ_NONALLOCATING {
+  return Codec::read_validated(c);
+}
+
 template <wire_type W>
 using wire_tag = std::integral_constant<wire_type, W>;
 
@@ -1526,7 +1596,9 @@ inline optional<std::size_t> count_packed(const string_view run,
   // The bytes of the current varint before this one.
   std::uint32_t before{0U};
   bool too_long{false};
-  for (std::size_t i{0U}; i < run.size(); ++i) {
+  const auto count_byte = [&run, &before, &too_long, &count](
+                              const std::size_t i) noexcept
+                                  WOLAZ_NONALLOCATING {
     const std::uint32_t byte{byte_at(run, i)};
     const bool last{(byte & varint_continuation_bit) == 0U};
     // A tenth byte above 1 makes the varint more than 64 bits, and so does
@@ -1535,6 +1607,17 @@ inline optional<std::size_t> count_packed(const string_view run,
                             (byte > varint_tenth_byte_max));
     count += last ? 1U : 0U;
     before = last ? 0U : (before + 1U);
+  };
+  std::size_t i{0U};
+  const std::size_t unrolled_end{run.size() - (run.size() % 4U)};
+  for (; i < unrolled_end; i += 4U) {
+    count_byte(i);
+    count_byte(i + 1U);
+    count_byte(i + 2U);
+    count_byte(i + 3U);
+  }
+  for (; i < run.size(); ++i) {
+    count_byte(i);
   }
   return ((!too_long) && (before == 0U)) ? optional<std::size_t>{count}
                                          : optional<std::size_t>{};
@@ -1568,6 +1651,98 @@ template <class C>
 optional<std::size_t> count_packed(const string_view run) noexcept
     WOLAZ_NONALLOCATING {
   return detail::count_packed(run, detail::wire_tag<C::wire>{});
+}
+
+namespace detail {
+
+template <class Codec>
+class validated_packed_count;
+template <class Codec>
+optional<validated_packed_count<Codec>> count_packed_validated(
+    const string_view run) noexcept WOLAZ_NONALLOCATING;
+
+class validated_field_span_t final {
+ public:
+  bool is_valid() const noexcept WOLAZ_NONALLOCATING { return valid_; }
+  string_view payload() const noexcept WOLAZ_NONALLOCATING { return payload_; }
+  std::size_t elements() const noexcept WOLAZ_NONALLOCATING { return elements_; }
+
+ private:
+  template <class>
+  friend class validated_packed_count;
+
+  constexpr validated_field_span_t() noexcept WOLAZ_NONALLOCATING
+      : payload_{}, elements_{0U}, valid_{false} {}
+  explicit validated_field_span_t(const string_view payload,
+                                  const std::size_t elements) noexcept
+                                      WOLAZ_NONALLOCATING
+      : payload_{payload}, elements_{elements}, valid_{true} {}
+
+  string_view payload_;
+  std::size_t elements_;
+  bool valid_;
+};
+
+template <class Codec>
+class validated_packed_count final {
+ public:
+  validated_packed_count() noexcept WOLAZ_NONALLOCATING
+      : elements_{0U}, token_{} {}
+  std::size_t elements() const noexcept WOLAZ_NONALLOCATING { return elements_; }
+  const validated_field_span_t& token() const noexcept
+      WOLAZ_NONALLOCATING { return token_; }
+
+ private:
+  explicit validated_packed_count(const string_view payload,
+                                  const std::size_t elements) noexcept
+                                      WOLAZ_NONALLOCATING
+      : elements_{elements}, token_{payload, elements} {}
+
+  template <class C>
+  friend optional<validated_packed_count<C>> count_packed_validated(
+      const string_view run) noexcept WOLAZ_NONALLOCATING;
+
+  std::size_t elements_;
+  validated_field_span_t token_;
+};
+
+template <class Codec>
+optional<validated_packed_count<Codec>> count_packed_validated(
+    const string_view run) noexcept WOLAZ_NONALLOCATING {
+  const auto count{count_packed(run, wire_tag<Codec::wire>{})};
+  return count.has_value()
+             ? optional<validated_packed_count<Codec>>{
+                   validated_packed_count<Codec>{run, *count}}
+             : optional<validated_packed_count<Codec>>{};
+}
+
+}  // namespace detail
+
+template <class Codec>
+void field_span::add_validated(
+    const string_view message, const std::uint32_t field,
+    const std::size_t record_begin, const std::size_t record_end,
+    const detail::validated_packed_count<Codec>& count) noexcept
+        WOLAZ_NONALLOCATING {
+  if (!count.token().is_valid() || (record_begin > record_end) ||
+      (record_end > message.size())) {
+    return;
+  }
+  const string_view record{message.substr(record_begin,
+                                           record_end - record_begin)};
+  cursor input{record};
+  const field_tag tag{input.read_tag()};
+  const optional<string_view> payload{input.read_len_delim()};
+  const string_view validated_payload{count.token().payload()};
+  if ((tag.status == tag_status::ok) && (tag.field == field) &&
+      (tag.wire == wire_type::len) && payload.has_value() && input.empty() &&
+      (payload->data() == validated_payload.data()) &&
+      (payload->size() == validated_payload.size()) &&
+      (count.elements() == count.token().elements())) {
+    add_record(record_begin, record_end, count.elements());
+  } else {
+    add(record_begin, record_end, count.elements());
+  }
 }
 
 // Lets `subrange` be spelled either with an explicit codec
@@ -1642,7 +1817,17 @@ using element_kind = typename std::conditional<
     message_element,
     typename std::conditional<C::wire == wire_type::sgroup, group_element,
                               scalar_element>::type>::type;
+
+template <class C, class = void>
+struct has_validated_read : std::false_type {};
+template <class T, T (*Convert)(std::uint64_t) WOLAZ_NONALLOCATING,
+          std::uint64_t (*ToWire)(T) WOLAZ_NONALLOCATING>
+struct has_validated_read<codec::varint<T, Convert, ToWire>>
+    : std::true_type {};
 }  // namespace detail
+
+template <class CodecOrValue>
+class subrange;
 
 template <class Codec>
 class subrange_iterator final {
@@ -1660,6 +1845,7 @@ class subrange_iterator final {
         depth_{0},
         value_(),
         in_packed_{false},
+        validated_{false},
         done_{true},
         failed_{false} {}
 
@@ -1668,12 +1854,22 @@ class subrange_iterator final {
   subrange_iterator(const string_view message, const std::uint32_t field,
                     const std::int32_t depth, const bool at_end) noexcept
                         WOLAZ_NONALLOCATING
+      : subrange_iterator(message, field, depth, at_end, false) {}
+
+ private:
+  template <class>
+  friend class subrange;
+
+  subrange_iterator(const string_view message, const std::uint32_t field,
+                    const std::int32_t depth, const bool at_end,
+                    const bool validated) noexcept WOLAZ_NONALLOCATING
       : outer_{message},
         packed_{},
         field_{field},
         depth_{depth},
         value_(),
         in_packed_{false},
+        validated_{validated},
         done_{at_end},
         failed_{false} {
     if (!done_) {
@@ -1681,6 +1877,7 @@ class subrange_iterator final {
     }
   }
 
+ public:
   reference operator*() const noexcept WOLAZ_NONALLOCATING { return value_; }
   pointer operator->() const noexcept WOLAZ_NONALLOCATING { return &value_; }
 
@@ -1736,6 +1933,12 @@ class subrange_iterator final {
     return packed_start::not_packed;
   }
   void read_packed() noexcept WOLAZ_NONALLOCATING;
+  void read_packed_checked() noexcept WOLAZ_NONALLOCATING;
+  void read_packed_validated(std::true_type) noexcept WOLAZ_NONALLOCATING;
+  void read_packed_validated(std::false_type) noexcept
+      WOLAZ_NONALLOCATING {
+    read_packed_checked();
+  }
   void read_element(const field_tag, detail::message_element) noexcept
       WOLAZ_NONALLOCATING;
   void read_element(const field_tag tag, detail::group_element) noexcept
@@ -1753,6 +1956,7 @@ class subrange_iterator final {
   std::int32_t depth_;
   value_type value_;
   bool in_packed_;
+  bool validated_;
   bool done_;
   bool failed_;
 };
@@ -1778,13 +1982,13 @@ class subrange final {
   using iterator = subrange_iterator<codec_type>;
 
   constexpr subrange() noexcept WOLAZ_NONALLOCATING
-      : msg_{}, field_{0U}, depth_{0}, count_{} {}
+      : msg_{}, field_{0U}, depth_{0}, count_{}, validated_{false} {}
 
   // Field `field` of `message`, a message at nesting depth `depth`. The
   // whole message is scanned for the field's records, and size() counts them.
   subrange(const string_view message, const std::uint32_t field,
            const std::int32_t depth = 0) noexcept WOLAZ_NONALLOCATING
-      : msg_{message}, field_{field}, depth_{depth}, count_{} {}
+      : msg_{message}, field_{field}, depth_{depth}, count_{}, validated_{false} {}
 
   // As above, for a field whose records parse() has already found: only
   // `span` of the message is scanned, and size() is the span's element
@@ -1795,10 +1999,11 @@ class subrange final {
       : msg_{span.of(message)},
         field_{field},
         depth_{depth},
-        count_{span.elements()} {}
+        count_{span.elements()},
+        validated_{span.all_records_validated()} {}
 
   iterator begin() const noexcept WOLAZ_NONALLOCATING {
-    return iterator{msg_, field_, depth_, msg_.empty()};
+    return iterator{msg_, field_, depth_, msg_.empty(), validated_};
   }
   iterator end() const noexcept
       WOLAZ_NONALLOCATING { return iterator{msg_, field_, depth_, true}; }
@@ -1824,6 +2029,7 @@ class subrange final {
   std::uint32_t field_;
   std::int32_t depth_;
   optional<std::size_t> count_;
+  bool validated_;
 };
 
 template <class Codec>
@@ -1910,12 +2116,28 @@ subrange_iterator<Codec>::start_packed(const wire_type wire,
 
 template <class Codec>
 void subrange_iterator<Codec>::read_packed() noexcept WOLAZ_NONALLOCATING {
+  if (validated_) {
+    read_packed_validated(detail::has_validated_read<Codec>{});
+  } else {
+    read_packed_checked();
+  }
+}
+
+template <class Codec>
+void subrange_iterator<Codec>::read_packed_checked() noexcept
+    WOLAZ_NONALLOCATING {
   const optional<value_type> v{Codec::read(packed_)};
   if (v.has_value()) {
     value_ = *v;
   } else {
     fail();
   }
+}
+
+template <class Codec>
+void subrange_iterator<Codec>::read_packed_validated(std::true_type) noexcept
+    WOLAZ_NONALLOCATING {
+  value_ = detail::validated_access::read_value<Codec>(packed_);
 }
 
 // Repeated submessage: hand back the undecoded bytes.

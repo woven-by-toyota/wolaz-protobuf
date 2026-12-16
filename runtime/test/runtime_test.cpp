@@ -379,6 +379,31 @@ void test_subrange_packed() {
   CHECK_EQ(got[2], 3);
 }
 
+void test_subrange_prevalidated_packed_varints() {
+  // field 1 len [1,150,-1]
+  const char data[] =
+      "\x0a\x0d\x01\x96\x01\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01";
+  const wolaz::string_view message{data, sizeof(data) - 1U};
+  const wolaz::string_view payload{message.data() + 2U, message.size() - 2U};
+  const auto validation{
+      wolaz::detail::count_packed_validated<wolaz::codec::int64_>(payload)};
+  CHECK(validation.has_value());
+  if (!validation.has_value()) return;
+
+  CHECK(!wolaz::detail::count_packed_validated<wolaz::codec::int64_>(
+             wolaz::string_view{"\x80", 1U})
+             .has_value());
+
+  wolaz::field_span span;
+  span.add_validated(message, 1U, 0U, message.size(), *validation);
+  const wolaz::subrange<wolaz::codec::int64_> range{
+      message, 1U, 0, span};
+
+  std::vector<std::int64_t> got;
+  for (const std::int64_t value : range) got.push_back(value);
+  CHECK((got == std::vector<std::int64_t>{1, 150, -1}));
+}
+
 void test_subrange_mixed_packed_and_unpacked() {
   // Protobuf permits both forms for the same field in one message, and the
   // concatenation must be read as a single sequence.
@@ -443,6 +468,18 @@ void test_subrange_reports_malformed() {
   ++it;
   CHECK(it == r.end());
   CHECK(it.failed());
+}
+
+void test_unvalidated_field_span_keeps_checked_iteration() {
+  const char data[] = "\x0a\x01\x80";
+  const wolaz::string_view message{data, sizeof(data) - 1U};
+  wolaz::field_span span;
+  span.add(0U, message.size(), 1U);
+  const wolaz::subrange<wolaz::codec::int64_> range{message, 1U, 0, span};
+
+  const auto iterator{range.begin()};
+  CHECK(iterator == range.end());
+  CHECK(iterator.failed());
 }
 
 // -- UTF-8 ------------------------------------------------------------------
@@ -695,12 +732,14 @@ int main() {
   test_read_group();
   test_subrange_unpacked();
   test_subrange_packed();
+  test_subrange_prevalidated_packed_varints();
   test_subrange_mixed_packed_and_unpacked();
   test_subrange_skips_other_fields();
   test_subrange_empty_packed_run();
   test_subrange_strings();
   test_subrange_is_lazy();
   test_subrange_reports_malformed();
+  test_unvalidated_field_span_keeps_checked_iteration();
   test_string_view_points_into_input();
   test_field_span();
   test_subrange_skips_wrong_wire_type();

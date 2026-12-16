@@ -509,6 +509,12 @@ std::vector<std::string> FieldBody(const Descriptor* d,
                              ".add(tag_start, in.position(), ", elements,
                              ");"));
   };
+  const auto add_validated_to_span = [&b, &names, f, &number](
+                                         absl::string_view count) {
+    b.push_back(absl::StrCat(
+        "  ", SpanName(names, f), ".add_validated(bytes, ", number,
+        ", tag_start, in.position(), *", count, ");"));
+  };
   // `if (failed) { return ::wolaz::err::<error>; }`, indented one level.
   const auto fail_if = [&b](absl::string_view failed, absl::string_view error) {
     b.push_back(absl::StrCat("  if (", failed, ") {"));
@@ -528,10 +534,11 @@ std::vector<std::string> FieldBody(const Descriptor* d,
       b.push_back("if (tag.wire == ::wolaz::wire_type::len) {");
       read_len_delim("run");
       b.push_back(absl::StrCat(
-          "  const ::wolaz::optional<std::size_t> count{::wolaz::count_packed<",
-          codec, ">(*run)};"));
+          "  const ::wolaz::optional<::wolaz::detail::validated_packed_count<",
+          codec, ">> count{::wolaz::detail::count_packed_validated<", codec,
+          ">(*run)};"));
       fail_if("!count.has_value()", "truncated");
-      add_to_span("*count");
+      add_validated_to_span("count");
       b.push_back(
           absl::StrCat("} else if (tag.wire == ", WireTypeOf(f), ") {"));
       fail_if(absl::StrCat("!", codec, "::read(in).has_value()"), "truncated");

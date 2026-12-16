@@ -267,7 +267,8 @@ Singular strings and bytes come back as
 `wolaz::string_view`, repeated fields as `subrange`, and submessages as
 `lazy<M>` — all of them pointing into the buffer you passed in.
 
-The input buffer must outlive any decoded message that borrows from it.
+The input buffer must outlive any decoded message that borrows from it, and it
+must not be modified while that message or any of its views are in use.
 
 ## Zero Copy
 
