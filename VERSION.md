@@ -2,23 +2,30 @@
 
 ## Unreleased changes
 
+## v1.0.3
+
+__2026-12-18__
+
+- Add matched stock decode benchmark. *by Blaise Lengrand*
+- Speed up validated packed varint decoding. *by Blaise Lengrand*
+
 ## v1.0.2
 
 __2026-12-14__
 
-- Change default development compiler from GCC to Clang by James Brock.
+- Change default development compiler from GCC to Clang. *by James Brock*
 - Add `[[nonallocating]]` clang-20 attributes for static analysis during test
-  compilation by James Brock.
+  compilation. *by James Brock*
 
 ## v1.0.1
 
 __2026-12-13__
 
-- Add Fleetbench benchmark suite by James Brock.
-- Benchmark-guided performance improvements by James Brock.
+- Add Fleetbench benchmark suite. *by James Brock*
+- Benchmark-guided performance improvements. *by James Brock*
 
 ## v1.0.0
 
 __2026-11-29__
 
-Initial version by James Brock.
+Initial version. *by James Brock*
