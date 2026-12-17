@@ -14,10 +14,11 @@
 //   BM_Encode/MessageN/WolazContext  the same, keeping each message's
 //                                    encoder_context between iterations
 //   BM_Decode/MessageN/StockArena    ParseFromArray() into a new message on a
-//                                    new arena
-//   BM_Decode/MessageN/StockHeap     ParseFromArray() into a new message
-//   BM_Decode/MessageN/StockReused   ParseFromArray() into the same message
-//                                    each iteration
+//                                    new arena, then matching Fleetbench getter
+//   BM_Decode/MessageN/StockHeap     ParseFromArray() into a new message, then
+//                                    matching Fleetbench getter
+//   BM_Decode/MessageN/StockReused   ParseFromArray() into the same message,
+//                                    then matching Fleetbench getter
 //   BM_Decode/MessageN/Wolaz         wolaz::decode(), then every submessage
 //                                    decoded and every field read
 //
@@ -84,6 +85,7 @@ template <class Stock, class Encoder, class Decoded>
 class Corpus {
  public:
   using SetFunction = void (*)(int, Stock*, std::string*);
+  using GetFunction = void (*)(int, Stock*);
 
   Corpus(const char* name, const int setters, const SetFunction set)
       : name_{name} {
@@ -127,7 +129,7 @@ class Corpus {
     return ok;
   }
 
-  void Register() {
+  void Register(const GetFunction get) {
     Add("BM_Encode", "Stock", [this](std::size_t i) {
       return messages_[i]->SerializeToArray(buffer_.data(),
                                             static_cast<int>(buffer_.size()));
@@ -138,20 +140,33 @@ class Corpus {
     Add("BM_Encode", "WolazContext", [this](std::size_t i) {
       return EncodeWolaz(i, &contexts_[i]).has_value();
     });
-    Add("BM_Decode", "StockArena", [this](std::size_t i) {
+    Add("BM_Decode", "StockArena", [this, get](std::size_t i) {
       google::protobuf::Arena arena;
       Stock* m = google::protobuf::Arena::Create<Stock>(&arena);
-      return m->ParseFromArray(encoded_[i].data(),
-                               static_cast<int>(encoded_[i].size()));
+      if (!m->ParseFromArray(encoded_[i].data(),
+                             static_cast<int>(encoded_[i].size()))) {
+        return false;
+      }
+      get(static_cast<int>(i), m);
+      return true;
     });
-    Add("BM_Decode", "StockHeap", [this](std::size_t i) {
+    Add("BM_Decode", "StockHeap", [this, get](std::size_t i) {
       Stock m;
-      return m.ParseFromArray(encoded_[i].data(),
-                              static_cast<int>(encoded_[i].size()));
+      if (!m.ParseFromArray(encoded_[i].data(),
+                            static_cast<int>(encoded_[i].size()))) {
+        return false;
+      }
+      get(static_cast<int>(i), &m);
+      return true;
     });
-    Add("BM_Decode", "StockReused", [this](std::size_t i) {
-      return reused_[i].ParseFromArray(encoded_[i].data(),
-                                       static_cast<int>(encoded_[i].size()));
+    Add("BM_Decode", "StockReused", [this, get](std::size_t i) {
+      Stock& message = reused_[i];
+      if (!message.ParseFromArray(encoded_[i].data(),
+                                  static_cast<int>(encoded_[i].size()))) {
+        return false;
+      }
+      get(static_cast<int>(i), &message);
+      return true;
     });
     Add("BM_Decode", "Wolaz",
         [this](std::size_t i) { return DecodeWolaz(i); });
@@ -238,7 +253,7 @@ void BM_PROTO_NoArena(benchmark::State& state) {
       corpus##N{"Message" #N, fleetbench::proto::kMessage##N##MaxProtoSetters, \
                 &fleetbench::proto::Message##N##_Set};                      \
   ok = corpus##N.Check() && ok;                                            \
-  corpus##N.Register();
+  corpus##N.Register(&fleetbench::proto::Message##N##_Get);
 
 int main(int argc, char** argv) {
   bool check_only = false;

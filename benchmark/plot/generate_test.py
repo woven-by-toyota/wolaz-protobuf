@@ -90,6 +90,7 @@ class OutputTest(unittest.TestCase):
             self.assertIn("| Message2 | 400 | 500 (+25%) |\n", md)
             self.assertIn("| Message2 | 200 | 100 (−50%) | — | 50 (−75%) |", md)
             self.assertIn("from `Stock` for encode and from `StockHeap` for decode", md)
+            self.assertNotIn("StockHeapWalk", md)
             self.assertIn("median of 3 repetitions", md)
             self.assertNotIn("WolazContext", md)
             svg = (Path(tmp) / "charts" / "encode-message2.svg").read_text()

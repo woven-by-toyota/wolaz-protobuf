@@ -26,9 +26,9 @@
   <text x="612.0" y="130" text-anchor="middle" class="axis">1,500</text>
   <text x="372" y="146" text-anchor="middle" class="axis">MiB/s</text>
   <text x="120" y="74.0" text-anchor="end" class="label">Stock</text>
-  <rect x="132" y="58" width="448.6" height="24" rx="2" fill="#6F7278"/>
-  <text x="585.6" y="74.0" class="value">1,402</text>
+  <rect x="132" y="58" width="456.2" height="24" rx="2" fill="#6F7278"/>
+  <text x="593.2" y="74.0" class="value">1,426</text>
   <text x="120" y="104.0" text-anchor="end" class="label">Wolaz</text>
-  <rect x="132" y="88" width="346.1" height="24" rx="2" fill="#EB0A1E"/>
-  <text x="483.1" y="104.0" class="value">1,082</text>
+  <rect x="132" y="88" width="355.7" height="24" rx="2" fill="#EB0A1E"/>
+  <text x="492.7" y="104.0" class="value">1,112</text>
 </svg>

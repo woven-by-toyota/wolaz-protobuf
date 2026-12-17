@@ -29,15 +29,18 @@ Each benchmark iteration encodes or decodes the whole corpus.
 | `BM_Encode/MessageN/Stock` | `SerializeToArray()` into a buffer |
 | `BM_Encode/MessageN/Wolaz` | `wolaz::encode()` into a buffer, reading the same stock message |
 | `BM_Encode/MessageN/WolazContext` | the same, keeping each message's `encoder_context` between iterations |
-| `BM_Decode/MessageN/StockArena` | `ParseFromArray()` into a new message on a new arena |
-| `BM_Decode/MessageN/StockHeap` | `ParseFromArray()` into a new message |
-| `BM_Decode/MessageN/StockReused` | `ParseFromArray()` into the same message every iteration |
+| `BM_Decode/MessageN/StockArena` | `ParseFromArray()` into a new message on a new arena, then consume fields with the matching Fleetbench getter |
+| `BM_Decode/MessageN/StockHeap` | `ParseFromArray()` into a new message, then consume fields with the matching Fleetbench getter |
+| `BM_Decode/MessageN/StockReused` | `ParseFromArray()` into the same message every iteration, then consume fields with the matching Fleetbench getter |
 | `BM_Decode/MessageN/Wolaz` | `wolaz::decode()`, then every submessage decoded and every field read |
 
 wolaz decodes lazily: `wolaz::decode()` alone validates the top-level message
 and leaves its submessages undecoded. Reading every field and decoding every
 submessage makes wolaz do at least the work that stock protobuf's eager parser
-does.
+does. `StockHeap` is the decode comparison baseline: it parses into a new
+stock message, then consumes its fields through the matching Fleetbench getter
+and `Receive()` sink, like Wolaz's `Walk()`. `StockArena` and `StockReused` do
+the same field reads with different arena and message-reuse policies.
 
 The wolaz encoder reads its input from the stock message, through the stock
 accessors, so both encoders start from the same data.
