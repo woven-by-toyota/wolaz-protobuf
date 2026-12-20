@@ -11,8 +11,8 @@ The runtime library has no dependencies except standard C++14.
 The runtime library provides its own minimal
 specialized implementations of some library types from later C++ standards.
 
-`runtime/include/wolaz.hpp` carries the templates, and the readers and
-writers every decode and encode spends its time in (tags, varints,
+`runtime/include/wolaz.hpp` carries the templates, and the wire-format readers and
+writers which every decode and encode spends its time in (tags, varints,
 fixed-width values, lengths and short LEN prefixes), so that they can be
 inlined.
 
@@ -22,23 +22,23 @@ inlined.
 
 | User API Types | |
 |---|---|
-| `encode<M>(buffer, fill)` | The encoding entry point: calls `fill` with encoder `M` to write into the `span<char>` buffer, and returns the number of bytes written from start of the buffer, or `err::buffer_full`. See [docs/ENCODE.md](../docs/ENCODE.md). |
-| `decode<M>(bytes)` | The decoding entry point: decodes one message from a `span<const char>`. See [docs/DECODE.md](../docs/DECODE.md). |
-| `expected<T, E>` | A C++14 stand-in for C++23 [`std::expected`](https://en.cppreference.com/cpp/utility/expected). `E` defaults to `string_view`. |
-| `function_ref<R(Args...)>` | A non-owning, type-erased reference to a callable, like C++26 [`std::function_ref`](https://en.cppreference.com/cpp/utility/functional/function_ref). |
-| `filter_transform(range, fn)` | A C++20-ranges-style non-owning [range view](https://cppreference.com/cpp/ranges/view) of `range` through `fn`. `fn` returns an `optional`: empty results are skipped. For building encoder input lazily. |
-| `span<T>` | A non-owning (pointer, size) view, a minimal C++20 [`std::span`](https://en.cppreference.com/cpp/container/span): `span<char>` for `encode()`'s buffer, `span<const char>` for bytes to decode. Converts from arrays, from anything with `data()` and `size()`, and from `{pointer, size}`; has `begin()` and `end()`. |
+| `encode<M>(buffer, fill) -> expected<size>` | The encoding entry point. Calls `fill` function with encoder `M` to serialize into the `span<char>` `buffer`, and returns the number of bytes written from start of the `buffer`. See [docs/ENCODE.md](../docs/ENCODE.md). |
+| `decode<M>(buffer) -> expected <M>` | The decoding entry point. Deserializes one message `M` from a `span<const char>`. See [docs/DECODE.md](../docs/DECODE.md). |
+| `expected<T, E>` | Minimal version of C++23 [`std::expected`](https://en.cppreference.com/cpp/utility/expected). `E` defaults to `string_view`. |
+| `function_ref<R(Args...)>` | A non-owning, type-erased reference to a callable. Minimal version of C++26 [`std::function_ref`](https://en.cppreference.com/cpp/utility/functional/function_ref). |
+| `filter_transform(range, fn)` | A C++20-ranges-style non-owning [range view](https://cppreference.com/cpp/ranges/view) of `range` viewed through `fn(A) -> optional<B>`. `nullopt` results are skipped. For building encoder input lazily. |
+| `span<T>` | A minimal version of C++20 [`std::span`](https://en.cppreference.com/cpp/container/span). `span<char>` for `encode()`'s buffer, `span<const char>` for bytes to decode. Converts from arrays, from anything with `data()` and `size()`, and from `{pointer, size}`. Provides `begin()` and `end()`. |
 | `optional<T>` | Minimal version of the C++17 [`std::optional`](https://en.cppreference.com/cpp/utility/optional). `T` must be default-constructible. |
 | `string_view` | Minimal version of the C++17 [`std::string_view`](https://en.cppreference.com/cpp/string/basic_string_view). |
-| `lazy<M>` | An undecoded submessage; constant size regardless of `M`. Decode with `get()`. |
-| `subrange<Codec>` | A lazy view of one decoding repeated field: a (buffer, field number) pair, where generated code narrows the buffer to the field's records and supplies the element count. |
+| `lazy<M>` | An undecoded submessage. Decode with `get()`. |
+| `subrange<Codec>` | A lazy view of one decoding repeated field. Provides `begin()` and `end()` and *O(1)* `size()`. Use with range-for loops while decoding. |
 | `err::*` | Errors as `string_view` constants. |
 
 
 | Internal Types | |
 |---|---|
-| `internal_encode<M>(buffer, context, fill)` | As `encode()`, with a caller-owned `M::encoder_context`, so that LEN prefix guesses carry over from one message to the next. |
-| `internal_decode<M>(bytes, depth)` | As `decode()`, for a message at nesting depth `depth`, which counts towards the recursion limit. For the bodies `lazy::for_each_occurrence()` hands out: decode each at the `lazy`'s `depth()`. |
+| `internal_encode<M>(buffer, context, fill)` | Internal function called by `encode()`. Not a stable API. Provides extra arguments for tuning encode behavior. Takes a caller-owned `M::encoder_context`, so that LEN prefix guesses carry over from one message to the next. |
+| `internal_decode<M>(bytes, depth)` | Internal function called by `decode()`. Not a stable API. Provides extra arguments for tuning decode behavior. For a message at nesting depth `depth`, which counts towards the recursion limit. For the bodies `lazy::for_each_occurrence()` hands out: decode each at the `lazy`'s `depth()`. |
 | `cursor` | A non-owning read head over a byte range, with strict varint/tag/length decoding; each read returns an `optional`. |
 | `codec::*` | One type per protobuf field type, mapping it to a C++ type and knowing how to read it. |
 | `field_span` | Where a field's records lie in a message, as `parse()` finds them. |

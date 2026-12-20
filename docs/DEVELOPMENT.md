@@ -11,6 +11,9 @@ In stock Protobuf, only one class type is generated and it can be used for both 
 Wolaz can encode and decode Protobuf with zero dynamic allocation, and
 constant-size stack allocation.
 
+“Zero dynamic allocation” means that Wolaz never allocates dynamic memory,
+and the Wolaz API never requires the user to allocate dynamic memory.
+
 “Constant-size stack allocation” means that when Wolaz decodes a message
 type `M`, it will always use the same amount of stack memory, independent
 of the wire-encoded byte-length of `M`. And same for encoding.
@@ -19,7 +22,7 @@ Wolaz user-facing API is strongly type-safe. User mistakes tend to cause
 compile-time type errors instead of encoding and decoding errors.
 
 Wolaz user-facing API is wieldy. It is as easy to use the Wolaz lazy views of
-message data as it is to use the dynamically allocated message objects of stock
+message data as it is to use the dynamically-allocated message objects of stock
 Protobuf.
 
 ## Requirements
@@ -126,7 +129,7 @@ bazel aquery 'mnemonic(GenWolazProto, deps(//conformance:wolaz_conformer))'
 
 ## Warnings
 
-wolaz's own code is built with `-Wall -Wextra -Werror` (see
+Wolaz's own code is built with `-Wall -Wextra -Werror` (see
 `bazel/copts.bzl`), so any warning fails the build. The flags are applied per
 target, so they cover wolaz's code but not protobuf's or abseil's sources.
 
@@ -184,7 +187,9 @@ so on, like the other compilers.
 Two checks back the claim that Wolaz decodes and encodes without heap
 allocation.
 
-**At compile time, with Clang 20.** Functions in the runtime and the generated
+### At compile time, with Clang 20.
+
+Functions in the runtime and the generated
 code are marked `WOLAZ_NONALLOCATING`, which is `[[clang::nonallocating]]` on
 compilers that have it and nothing on the others. With `--config=clang20`,
 which adds `-Wfunction-effects`, Clang checks that each marked function, and
@@ -204,7 +209,9 @@ the fill callback; the generated encoder methods that take a fill callback or
 a range; `lazy::for_each_occurrence()`; `function_ref`; `filter_transform`;
 and `optional` and `expected`, whose `T` may be any type.
 
-**At run time, with any compiler.** `//test:allocation_test` replaces the
+### At run time, with any compiler
+
+`//test:allocation_test` replaces the
 global `operator new` and, on glibc without a sanitizer, `malloc`, `calloc`,
 `realloc` and `aligned_alloc`, with versions that count their calls. It
 decodes test messages, reading every field to every depth, including
@@ -401,11 +408,11 @@ another `parse()`, and decoding is free of recursion. Nothing is stored for
 repeated or nested fields; the `subrange` and `lazy` handles re-read them on
 demand. While walking, `parse()` notes where each such field's records are,
 so a handle reads only that span of the message, and `subrange::size()` is
-O(1). See [DEVELOPMENT.md](../docs/DEVELOPMENT.md#how-fields-are-found).
+O(1).
 
 ### How fields are found
 
-wolaz doesn't copy repeated fields or submessages out of the input. A
+Wolaz doesn't copy repeated fields or submessages out of the input. A
 `subrange` (repeated field) or `lazy` (submessage field) holds a view of the
 input and reads the field from it when asked. This section explains how much
 of the input that view covers, and why.

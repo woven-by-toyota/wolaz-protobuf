@@ -130,19 +130,38 @@ struct MyLane {
   std::vector<std::uint64_t> lanes_next;
 };
 
+struct MyStop {
+  std::uint64_t id;
+  std::string name;
+};
+
 void test_encode_from_data() {
-  const std::vector<MyLane> lanes{{1, {10, 20, 30}}, {2, {}}, {3, {300}}};
+  const std::vector<MyLane> my_lanes{{1, {10, 20, 30}}, {2, {}}, {3, {300}}};
+
+  const std::vector<MyStop> my_stops{{1, "T1"}, {2, "T2"}};
 
   std::array<char, 128> buffer{};
   const auto size = wolaz::encode<encode::RoadSection>(
       buffer,
-      [&lanes](encode::RoadSection& section) {
-        section.name("from data");
-        for (const MyLane& my : lanes) {
-          section.parts_add([&my](encode::RoadPart& part) {
-            part.id(my.id);
-            part.lane([&my](encode::RoadLane& lane) {
-              lane.lanes_next(my.lanes_next);
+      [&](encode::RoadSection& section) {
+        section.name("A1");
+        for (const MyStop& my_stop : my_stops) {
+          section.parts_add([&my_stop](encode::RoadPart& part) {
+            part.id(my_stop.id);
+            part.stop([&my_stop](encode::RoadStop& stop) {
+              stop.name(my_stop.name);
+            });
+          });
+        }
+        for (const MyLane& my_lane : my_lanes) {
+          section.parts_add([&my_lane](encode::RoadPart& part) {
+            part.id(my_lane.id);
+            part.lane([&my_lane](encode::RoadLane& lane) {
+              // lane.lanes_next(my_lane.lanes_next);
+              lane.lanes_next(wolaz::filter_transform(
+                my_lane.lanes_next, 
+                [](std::uint64_t a) { return wolaz::optional<uint64_t>{a}; }
+              ));
             });
           });
         }
@@ -151,17 +170,23 @@ void test_encode_from_data() {
   if (!size) return;
 
   // Stock protobuf encodes the same message to the same bytes.
-  RoadSection expected;
-  expected.set_name("from data");
-  for (const MyLane& my : lanes) {
-    RoadPart* part = expected.add_parts();
-    part->set_id(my.id);
-    for (const std::uint64_t a : my.lanes_next) {
+  RoadSection section;
+  section.set_name("A1");
+  for (MyStop const& my_stop : my_stops) {
+    RoadPart* part = section.add_parts();
+    part->set_id(my_stop.id);
+    part->mutable_stop()->set_name(my_stop.name);
+  }
+  for (MyLane const& my_lane : my_lanes) {
+    RoadPart* part = section.add_parts();
+    part->set_id(my_lane.id);
+    part->mutable_lane();
+    for (std::uint64_t const a : my_lane.lanes_next) {
       part->mutable_lane()->add_lanes_next(a);
     }
-    if (my.lanes_next.empty()) part->mutable_lane();
   }
-  CheckBytes(View(buffer, *size), expected.SerializeAsString());
+  // section.SerializeToArray(buffer.data(), static_cast<int>(section.ByteSizeLong()));
+  CheckBytes(View(buffer, *size), section.SerializeAsString());
 }
 
 // 4. LEN prefixes wider than the guess --------------------------------------

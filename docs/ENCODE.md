@@ -2,13 +2,21 @@
 
 See [plugin/README.md](../plugin/README.md) for instructions on how to generate code.
 
-Each message becomes a generated C++ message class in the `package_name::encode` namespace,
+See [runtime/README.md](../runtime/README.md) for more information about runtime library types.
+
+Each message `M` becomes a generated C++ message class `package_name::encode::M`,
 with each field represented by lazy set-methods.
 
-The function `wolaz::encode<M>(buffer, const function_ref<void(M&)>)` encodes a message `M`.
+The `encode` function serializes a message `M` to the buffer.
+
+```c++
+encode<M>(span<char>, const function_ref<void(M&)>) -> expected<size_t>
+```
+
 It takes a user-function
 for filling in a message `M`. It creates an `M`, then calls the user-function to fill in
-the fields of `M`, then encodes `M` to the buffer and returns the encoded message size.
+the fields of `M`, then encodes `M` to the buffer and returns the encoded message size,
+or an error.
 
 Each set-method of the message encoder class writes one field. 
 
@@ -24,6 +32,8 @@ Each set-method of the message encoder class writes one field.
 ## Encoding Example
 
 ### road_testwork.proto file
+
+Here is a simple but representative example of the kind of `.proto` that we want to encode.
 
 [test/road_testwork.proto](../test/road_testwork.proto)
 
@@ -98,26 +108,28 @@ class RoadLane final {
 }  // namespace road_testwork
 ```
 
-### Encoding API
+### Wolaz encoding
 
 Wolaz has a type-safe lazy view “zero-copy” serialization API which turns programming mistakes into
-compile-time errors, while not using any dynamic memory.
+compile-time errors, while not requiring any dynamic memory allocation.
 
 Each message field setter takes an argument of type `function_ref<void(Message&)>` which
-is a user message-filling function. Wolaz calls the user message-filling function
-during encoding.
+is a user message-filling function. This design is often named “inversion of control” or “the Hollywood rule”:
+you don’t call Wolaz, Wolaz calls you. The type of the `encode<Message>()` function dictates the shape
+of the entire encoding computation. When it is time to encode one of your messages,
+Wolaz will call your message-filling function to ask for a view into your data, then you fill in the message,
+and then the view is destroyed.
 
 This design constrains the scope of the `Message` encoder instances within the message-filling function.
 The `Message` encoder instance does not actually own or copy any data, rather it is just an API
-that presents set-methods for writing fields to the buffer.
+that presents set-methods for serializing fields to the buffer.
 Do not try to extend the lifetime of the `Message` encoder outside of the message-filling function.
 
 Write inline lambdas for the message-filling functions.
 
-To encode a message to a buffer, call the `wolaz::encode()` function and pass it a buffer and a message-filling function.
+To encode a message to a buffer, call the `wolaz::encode<Message>()` function and pass it a buffer and a message-filling function.
 
 ```c++
-#include <wolaz.hpp>
 #include "road_testwork.wolaz.hpp"
 
 using namespace road_testwork::encode;
@@ -144,7 +156,7 @@ wolaz::expected<std::size_t> const size = wolaz::encode<RoadSection>(
 if (!size) return size.error();
 ```
 
-### Encoding from our own data structures
+### Wolaz encoding from our own data structures
 
 Here are some example fixed-capacity data structures made from
 [**arene::base::inline_vector**](https://woven-by-toyota.github.io/arene-base/classarene_1_1base_1_1inline__vector.html)
@@ -176,6 +188,8 @@ Wolaz encoding is “zero-copy serialization” because the data goes from our d
 the serialization buffer without being copied into any intermediate data structure.
 
 ```c++
+#include "road_testwork.wolaz.hpp"
+
 wolaz::expected<std::size_t> const size = wolaz::encode<RoadSection>(
   buffer,
   [&](RoadSection& section) {
@@ -184,7 +198,7 @@ wolaz::expected<std::size_t> const size = wolaz::encode<RoadSection>(
       section.parts_add([&](RoadPart& part) {
         part.id(my_stop.id);
         part.stop([&](RoadStop& stop) {
-          stop.name(wolaz::string_view(my_stop.name.data(), my_stop.name.size()));
+          stop.name(wolaz::string_view{my_stop.name.data(), my_stop.name.size()});
         });
       });
     }
@@ -199,6 +213,33 @@ wolaz::expected<std::size_t> const size = wolaz::encode<RoadSection>(
   });
 ```
 
+### Stock Google Protobuf encoding from our own datastructures
+
+For comparison, here is the same encoding with the Stock Google Protobuf encoding API.
+Notice that the Wolaz encoding API is very similar to stock Protobuf,
+which is the point of Wolaz: same API, zero dynamic allocation.
+
+```c++
+  #include "road_testwork.pb.h"
+
+  RoadSection section;
+  section.set_name("A1");
+  for (MyStop const& my_stop : my_stops) {
+    RoadPart* part = section.add_parts();
+    part->set_id(my_stop.id);
+    part->mutable_stop()->set_name(std::string{my_stop.name.data(), my_stop.name.size()});
+  }
+  for (MyLane const& my_lane : my_lanes) {
+    RoadPart* part = section.add_parts();
+    part->set_id(my_lane.id);
+    part->mutable_lane();
+    for (std::uint64_t const a : my_lane.lanes_next) {
+      part->mutable_lane()->add_lanes_next(a);
+    }
+  }
+  bool const success = section.SerializeToArray(buffer.data(), static_cast<int>(section.BytesSizeLong()));
+```
+
 ## Repeated fields
 
 A repeated field has two kinds of method: `f(range)` writes every element of
@@ -211,45 +252,36 @@ depends on the field:
 | expanded scalar, `string`, `bytes` | `f(range)` or `f_add(value)` | Each element is a record of its own either way, so both write the same bytes. |
 | message, map | a loop of `f_add(fill)` (or `f_put` for a map) | Each element is written by a callback; the loop can choose, say, a different oneof member per element. |
 
-For a repeated message field, write a loop with `f_add`:
-
-```c++
-for (MyLane const& my_lane : my_lanes) {
-  if (!my_lane.closed) {
-    section.parts_add([&](RoadPart& part) {
-      part.id(my_lane.id);
-      part.lane([&](RoadLane& lane) {
-        lane.lanes_next(my_lane.lanes_next);
-      });
-    });
-  }
-}
-
-```
-
 ### Packed Repeated Scalar Fields
 
-Use `f(range)` for
+Use `f(range)` to encode
 [packed repeated scalar fields](https://protobuf.dev/programming-guides/encoding/#repeated).
-`f(range)` writes a packed field as one packed record,
+`f(range)` writes a packed repeated field as one packed record,
 and an expanded field as one record per element. `f_add(value)` always
-writes a record of its own.
+writes a non-packed field record.
 
 `f(range)` takes any range with `begin()` and `end()` whose elements convert
 to the field's type: a container, a `{...}` list, or a view. When the values
 need filtering or converting first, pass a `wolaz::filter_transform(range, fn)`
-view rather than building a temporary container. `fn` takes a const reference
-to an input element and returns a `wolaz::optional` of the field's type, an
-empty result skips the element:
+lazy view rather than building a temporary container. `fn` takes a const reference
+to an input element and returns a `wolaz::optional` of the field's type. A
+`wolaz::nullopt` skips the element.
 
 ```c++
-// Only the lanes that are open.
-lane.lanes_next(wolaz::filter_transform(my_lanes_next,
-    [](MyLaneNext const& lane_next) {
-      return lane_next.open
-        ? wolaz::optional<std::uint64_t>{lane_next.id}
+struct MyLaneNext {
+  bool open;
+  uint64_t id;
+};
+
+part.lane([&](RoadLane& lane) {
+  // Only the next lanes that are open.
+  lane.lanes_next(wolaz::filter_transform(my_lanes_next,
+    [](MyLaneNext const& my_lane_next) {
+      return my_lane_next.open
+        ? wolaz::optional<std::uint64_t>{my_lane_next.id}
         : wolaz::nullopt;
     }));
+  });
 ```
 
 > [!NOTE]
@@ -260,13 +292,13 @@ lane.lanes_next(wolaz::filter_transform(my_lanes_next,
 > and
 > [`std::ranges::views::transform`](https://en.cppreference.com/cpp/ranges/transform_view).
 >
-> It is a lazy view of `B`s through function `fn` into a `range` of `A`.
-> `fn` is a function that takes an `A` and returns a
-> `wolaz::optional<B>`.
+> It returns a lazy view of `range` through function `fn(A) -> wolaz::optional<B>`.
 >
-> The resulting view is “non-owning” so only use it as a temporary
+> The resulting view is “non-owning” and “borrowed”. Only use it as a temporary
 > in a message field-setting expression. Don’t try to extend the lifetime
-> of the view.
+> of the view. The view must not outlive `range` and `fn`.
+>
+> You may know this function by the name `mapMaybe` in other languages.
 
 
 ## Field order
