@@ -237,7 +237,7 @@ which is the point of Wolaz: same API, zero dynamic allocation.
       part->mutable_lane()->add_lanes_next(a);
     }
   }
-  bool const success = section.SerializeToArray(buffer.data(), static_cast<int>(section.BytesSizeLong()));
+  bool const success = section.SerializeToArray(buffer.data(), static_cast<int>(section.ByteSizeLong()));
 ```
 
 ## Repeated fields
