@@ -35,6 +35,17 @@ WOLAZ_CPP14_COPTS = WOLAZ_COPTS + [
     "-pedantic-errors",
 ]
 
+# The same strictness for C++17 and C++20, for checking that the runtime also
+# compiles warning-free in a build that uses a newer standard throughout.
+WOLAZ_CPP17_COPTS = WOLAZ_COPTS + [
+    "-std=c++17",
+    "-pedantic-errors",
+]
+WOLAZ_CPP20_COPTS = WOLAZ_COPTS + [
+    "-std=c++20",
+    "-pedantic-errors",
+]
+
 # The plugin links libprotoc, whose headers emit warnings we do not control.
 WOLAZ_PLUGIN_COPTS = [
     "-Wall",

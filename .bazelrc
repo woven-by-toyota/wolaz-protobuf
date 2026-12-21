@@ -65,6 +65,23 @@ build:clang20 --repo_env=CC=clang-20
 build:clang20 --platforms=//bazel:clang20 --host_platform=//bazel:clang20
 build:clang20 --copt=-Wfunction-effects --copt=-Wperf-constraint-implies-noexcept
 
+# C++20 instead of C++17, for wolaz's tests, conformance testees, benchmarks,
+# generated code, protobuf and abseil. Combines with any compiler config:
+#
+#   bazel test --config=cxx20 //...
+#   bazel test --config=gcc --config=cxx20 //...
+#
+# The runtime library and //test:cpp14_test still build as C++14:
+# WOLAZ_CPP14_COPTS comes later on the command line, so it wins. --cxxopt,
+# not --copt, so that protobuf's C sources are not given a C++ -std. The tools
+# the build runs, such as protoc, stay C++17 (no --host_cxxopt), so switching
+# to C++20 does not rebuild them. The C++20 build gets its own output
+# directories, e.g. bazel-out/clang-fastbuild-cxx20, so switching between
+# C++17 and C++20 reuses each one's earlier build. Not for use with the
+# sanitizer configs, which set --platform_suffix themselves.
+build:cxx20 --cxxopt=-std=c++20
+build:cxx20 --platform_suffix=cxx20
+
 # Sanitizer configurations, modelled on protobuf's own .bazelrc. Each has a
 # Clang and a GCC form:
 #

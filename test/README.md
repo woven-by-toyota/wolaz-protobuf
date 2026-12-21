@@ -3,6 +3,7 @@
 | Test | What it covers |
 |---|---|
 | `//runtime/test:runtime_test` | the wire-format layer on its own, reading and writing |
+| `//runtime:wolaz_std_test` | that the runtime library also compiles as C++17 and as C++20, with `-Wall -Wextra -Werror -pedantic-errors` |
 | `//test:example_test` | the generated decode API: messages encoded by stock protobuf, decoded by wolaz |
 | `//test:road_testwork_decode` | `test/road_testwork.proto`: encoded by stock protobuf, decoded by wolaz and by stock protobuf |
 | `//test:road_testwork_encode` | `test/road_testwork.proto`: encoded by wolaz, decoded by stock protobuf |

@@ -49,7 +49,7 @@ builds are incremental.
 | Path | Contents |
 |---|---|
 | `MODULE.bazel` | module dependencies (protobuf, abseil, rules_cc, …) |
-| `.bazelrc` | C++17 default, compiler, sanitizer and `noconformance` configs |
+| `.bazelrc` | C++17 default, compiler, C++20, sanitizer and `noconformance` configs |
 | `.bazelversion` | the Bazel release bazelisk uses |
 | `BUILD.bazel` | `refresh_compile_commands` |
 | `bazel/` | `wolaz_proto_library`, the aspect behind it, shared copts, a platform per compiler |
@@ -167,6 +167,37 @@ analysis cache, which takes a few seconds.
 
 `bazel-bin` and `bazel-testlogs` point at the directories of the most recent
 build, so they switch with the compiler too.
+
+### C++20
+
+Everything except the runtime library is C++17 by default, because protobuf
+and abseil require at least that. `--config=cxx20` builds it as C++20
+instead, with any compiler:
+
+```sh
+bazel test --config=cxx20 //...
+bazel test --config=gcc --config=cxx20 //...
+bazel test --config=clang20 --config=cxx20 //...
+```
+
+That covers the tests, the conformance testees, the benchmarks, protobuf and
+abseil, and so every generated `.wolaz.hpp` and `wolaz.hpp` itself, which they
+all include. `runtime/src/wolaz.cpp` and `//test:cpp14_test` stay C++14,
+because they are what keeps Wolaz within C++14. (`//runtime:wolaz_std_test`
+separately checks that `wolaz.cpp` also compiles warning-free as C++17 and
+C++20, in every configuration.) Mixing standards in one
+program is safe here: Wolaz uses its own types, such as `wolaz::string_view`
+and `wolaz::optional`, not standard library types whose layout could differ
+between standards.
+
+The C++20 build has its own output directories, such as
+`bazel-out/clang-fastbuild-cxx20`, so switching between C++17 and C++20 reuses
+each one's earlier build. The tools the build runs, such as `protoc`, stay
+C++17, so switching does not rebuild them.
+
+`--config=cxx20` sets `--platform_suffix`, as the sanitizer configs do, and
+only the last one given takes effect, so it is not for use together with
+them.
 
 ### Clang 20 and the function effect analysis
 

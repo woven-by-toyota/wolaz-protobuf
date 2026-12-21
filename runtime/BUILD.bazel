@@ -1,5 +1,6 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
-load("//bazel:copts.bzl", "WOLAZ_CPP14_COPTS")
+load("//bazel:copts.bzl", "WOLAZ_CPP14_COPTS", "WOLAZ_CPP17_COPTS", "WOLAZ_CPP20_COPTS")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -15,4 +16,30 @@ cc_library(
     copts = WOLAZ_CPP14_COPTS,
     includes = ["include"],
     strip_include_prefix = "include",
+)
+
+# The runtime compiled as C++17 and as C++20, with the same strict warnings
+# as the C++14 build above, for builds that compile it with a newer standard
+# throughout, such as a project that copies runtime/ into its own C++20
+# build. Bazel users always get the C++14 build above. These are only
+# compiled, never linked into anything: wolaz_std_test passes if they build.
+[cc_library(
+    name = "wolaz_cxx%s" % std,
+    testonly = True,
+    srcs = ["src/wolaz.cpp"],
+    hdrs = ["include/wolaz.hpp"],
+    copts = copts,
+    strip_include_prefix = "include",
+    visibility = ["//visibility:private"],
+) for std, copts in [
+    ("17", WOLAZ_CPP17_COPTS),
+    ("20", WOLAZ_CPP20_COPTS),
+]]
+
+build_test(
+    name = "wolaz_std_test",
+    targets = [
+        ":wolaz_cxx17",
+        ":wolaz_cxx20",
+    ],
 )

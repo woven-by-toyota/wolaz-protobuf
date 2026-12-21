@@ -134,7 +134,7 @@ To encode a message to a buffer, call the `wolaz::encode<Message>()` function an
 
 using namespace road_testwork::encode;
 
-char buffer[64];
+std::array<char, 64> buffer;
 
 wolaz::expected<std::size_t> const size = wolaz::encode<RoadSection>(
   buffer,

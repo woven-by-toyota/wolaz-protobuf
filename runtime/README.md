@@ -65,7 +65,13 @@ API: each message is encoded by stock protobuf and decoded by wolaz.
 
 `//runtime:wolaz` is built with `-std=c++14 -pedantic-errors`, and
 `//test:cpp14_test` compiles the generated code the same way. The other test
-builds are C++17, because stock protobuf and abseil require it.
+builds are C++17, because stock protobuf and abseil require at least that, or
+C++20 with `bazel test --config=cxx20`.
+
+`//runtime:wolaz_std_test` also compiles `src/wolaz.cpp` as C++17 and as
+C++20, with the same strict warnings, for projects that build the runtime
+with a newer standard throughout instead of through Bazel. Bazel users always
+get the C++14 build.
 
 ```sh
 bazel test //runtime/test:all //test:all
