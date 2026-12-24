@@ -125,6 +125,7 @@ builds and tests, for the current system:
 | `generated` | `wolazGenerate` generates `road_testwork.wolaz.hpp` |
 | `generate-roundtrip` | a program built without CMake, from `wolazGenerate`'s header and the runtime's `wolaz.pc`, encodes and decodes a message |
 | `cmake-consumer` | a CMake project builds and runs with `find_package(wolaz)` and `wolaz_generate()` |
+| `libcxx-wolaz`, `libcxx-generate-roundtrip` | the runtime, and the round trip program, built with Clang and libc++ rather than libstdc++. libc++'s headers declare less than libstdc++'s, so a missing `#include` in Wolaz shows up here. |
 | `cross-aarch64-wolaz`, `cross-aarch64-generate-roundtrip` | on x86_64-linux only: the runtime and the round trip program cross-compiled for 64-bit ARM Linux. Built, not run. |
 
 The conformance suite is not run with Nix: it is Bazel-only.

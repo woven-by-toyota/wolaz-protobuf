@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <ios>
 #include <iosfwd>
 #include <iterator>
 #include <limits>
@@ -156,8 +157,10 @@ class string_view final {
   size_type size_;
 };
 
-// Writes the viewed chars. A template so that only <iosfwd> is needed here;
-// the stream is complete wherever this is actually used.
+// Writes the viewed chars. A template so that the stream need not be
+// complete here: it is wherever this is actually used. std::streamsize is
+// declared in <ios>; libstdc++'s <iosfwd> declares it too, but libc++'s does
+// not.
 template <class Ch, class Tr>
 std::basic_ostream<Ch, Tr>& operator<<(std::basic_ostream<Ch, Tr>& os,
                                        const string_view s) {
