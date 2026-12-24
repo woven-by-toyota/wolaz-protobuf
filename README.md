@@ -40,6 +40,8 @@ The Wolaz target language is `-std=c++14`. The test suites also exercise `-std=c
 Wolaz uses the Bazel build system.
 See [plugin/README.md](plugin/README.md) for instructions about how to run the Wolaz `protoc`
 plugin to generate C++ in a Bazel project.
+Wolaz also has a small CMake build for the runtime library, the plugin and code generation, for
+CMake projects including cross-compiled embedded ones. See [cmake/README.md](cmake/README.md).
 
 Wolaz generates specialized C++ message types for encoding or decoding, unlike stock
 Google Protobuf, which generates C++ types used for both encoding and decoding.

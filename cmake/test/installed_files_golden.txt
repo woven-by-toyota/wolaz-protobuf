@@ -1,0 +1,12 @@
+# The files `cmake --install` installs, relative to the install prefix.
+# Checked by the wolaz_install_test test (cmake/test/check_install.cmake).
+# `plugin:` lines are installed only with WOLAZ_BUILD_PLUGIN.
+@INCLUDEDIR@/wolaz.hpp
+@LIBDIR@/libwolaz.a
+@LIBDIR@/cmake/wolaz/WolazGenerate.cmake
+@LIBDIR@/cmake/wolaz/wolaz-config-version.cmake
+@LIBDIR@/cmake/wolaz/wolaz-config.cmake
+@LIBDIR@/cmake/wolaz/wolaz-targets-@CONFIG@.cmake
+@LIBDIR@/cmake/wolaz/wolaz-targets.cmake
+@LIBDIR@/pkgconfig/wolaz.pc
+plugin: @BINDIR@/protoc-gen-wolaz

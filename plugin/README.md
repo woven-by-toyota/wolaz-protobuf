@@ -52,6 +52,11 @@ bazel build //test:example_wolaz_proto
 cat bazel-bin/test/example.wolaz.hpp
 ```
 
+### In a CMake build
+
+See [cmake/README.md](../cmake/README.md): build the plugin with
+`-DWOLAZ_BUILD_PLUGIN=ON`, and generate code with `wolaz_generate()`.
+
 ### With protoc by hand
 
 Build `protoc` and the plugin `protoc-gen-wolaz`.

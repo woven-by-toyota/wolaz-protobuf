@@ -1,0 +1,16 @@
+# The CMake package of an installed Wolaz:
+#
+#   find_package(wolaz CONFIG REQUIRED)
+#   target_link_libraries(my_app PRIVATE wolaz::runtime)
+#   wolaz_generate(TARGET my_app PROTOS road.proto)
+#
+# Provides wolaz::runtime, wolaz::protoc-gen-wolaz if the plugin was
+# installed, and wolaz_generate(). Needs no protobuf: protobuf's package, if
+# the project has found it, only changes how wolaz_generate() runs protoc.
+
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/wolaz-targets.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/WolazGenerate.cmake")
+
+check_required_components(wolaz)

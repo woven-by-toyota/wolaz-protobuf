@@ -2,6 +2,9 @@
 
 ## Unreleased changes
 
+CMake build for the runtime library, the `protoc` plugin and code generation (`wolaz_generate()`).
+See `cmake/README.md`.
+
 ## v1.0.3
 
 __2026-12-18__

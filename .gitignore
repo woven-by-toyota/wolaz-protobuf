@@ -6,3 +6,7 @@
 # Compilation database, written by `bazel run //:refresh_compile_commands`
 /compile_commands.json
 /.cache/
+
+# CMake builds, if made inside the repository
+/build/
+/cmake-build*/

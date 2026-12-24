@@ -1,0 +1,5 @@
+# CMake build directories. A build that downloads protobuf has protobuf's
+# Bazel BUILD files under _deps, which //... would otherwise pick up.
+build
+cmake-build-debug
+cmake-build-release

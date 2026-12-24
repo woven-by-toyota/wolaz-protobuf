@@ -1,0 +1,16 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The CMake build is not built by Bazel; see README.md. This only checks that
+# its versions are in step with MODULE.bazel's.
+sh_test(
+    name = "versions_test",
+    srcs = ["versions_test.sh"],
+    args = [
+        "$(rootpath //:MODULE.bazel)",
+        "$(rootpath //:CMakeLists.txt)",
+    ],
+    data = [
+        "//:CMakeLists.txt",
+        "//:MODULE.bazel",
+    ],
+)

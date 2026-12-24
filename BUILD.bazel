@@ -1,5 +1,11 @@
 load("@hedron_compile_commands//:refresh_compile_commands.bzl", "refresh_compile_commands")
 
+# For //cmake:versions_test.
+exports_files([
+    "CMakeLists.txt",
+    "MODULE.bazel",
+])
+
 # Writes compile_commands.json at the workspace root for clangd and any other
 # tool that consumes a compilation database.
 #
