@@ -46,7 +46,8 @@ endif()
 
 add_executable(protoc-gen-wolaz main.cpp)
 add_executable(wolaz::protoc-gen-wolaz ALIAS protoc-gen-wolaz)
-target_link_libraries(protoc-gen-wolaz PRIVATE protobuf::libprotoc absl::strings)
+target_link_libraries(protoc-gen-wolaz PRIVATE
+  protobuf::libprotoc protobuf::libprotobuf absl::strings)
 if(WOLAZ_FETCHED_PROTOBUF_INCLUDES)
   target_include_directories(protoc-gen-wolaz PRIVATE
                              ${WOLAZ_FETCHED_PROTOBUF_INCLUDES})

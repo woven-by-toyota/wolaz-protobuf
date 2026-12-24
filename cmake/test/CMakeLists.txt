@@ -13,8 +13,13 @@ if(TARGET protoc-gen-wolaz)
   add_test(NAME wolaz_roundtrip_test COMMAND wolaz_roundtrip_test)
 endif()
 
-# What `cmake --install` installs, against installed_files_golden.txt.
-if(WOLAZ_INSTALL)
+# What `cmake --install` installs, against installed_files_golden.txt. Only
+# for relative install directories: with absolute ones, as Nix gives, the
+# files cannot be installed into a scratch prefix.
+if(WOLAZ_INSTALL
+   AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}"
+   AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_BINDIR}"
+   AND NOT IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
   if(TARGET protoc-gen-wolaz)
     set(has_plugin ON)
   else()

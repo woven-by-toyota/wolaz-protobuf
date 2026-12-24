@@ -61,6 +61,7 @@ builds are incremental.
 | `conformance/` | the two conformance testees and their failure lists; see `conformance/README.md` |
 | `benchmark/` | encode and decode benchmarks against stock protobuf; see `benchmark/README.md` |
 | `cmake/`, `CMakeLists.txt` | the CMake build, for CMake users; see `cmake/README.md` |
+| `nix/`, `flake.nix`, `flake.lock` | the Nix flake, built with the CMake build; see `nix/README.md` |
 
 ## Build
 

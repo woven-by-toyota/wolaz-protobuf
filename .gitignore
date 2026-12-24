@@ -10,3 +10,7 @@
 # CMake builds, if made inside the repository
 /build/
 /cmake-build*/
+
+# Nix build result
+/result
+

@@ -5,6 +5,9 @@
 CMake build for the runtime library, the `protoc` plugin and code generation (`wolaz_generate()`).
 See `cmake/README.md`.
 
+`flake.nix`, with the plugin and runtime packages, an overlay, `wolazGenerate` and a development
+shell. See `nix/README.md`.
+
 ## v1.0.3
 
 __2026-12-18__
