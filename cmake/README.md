@@ -103,7 +103,9 @@ With `WOLAZ_BUILD_PLUGIN=ON`, the plugin uses an installed protobuf, found with
 `find_package(protobuf CONFIG)`; set `CMAKE_PREFIX_PATH` to its install
 prefix. If there is none, it downloads and builds protobuf
 `WOLAZ_PROTOBUF_VERSION` (36.2, the version the Bazel build uses), which takes
-several minutes.
+several minutes. The download is checked against `WOLAZ_PROTOBUF_SHA256` in
+`CMakeLists.txt`; to change the protobuf version, update the version, the
+checksum and `WOLAZ_PROTOBUF_SHA256_VERSION` together.
 
 ## Options
 
@@ -130,11 +132,15 @@ With `WOLAZ_BUILD_TESTS=ON`, `ctest` runs:
 - `wolaz_roundtrip_test`, if the plugin is built: generates
   `test/road_testwork.proto`, encodes a message with Wolaz and decodes it
   again;
+- `wolaz_outvar_test`, if the plugin is built: the same, with
+  `wolaz_generate()`'s `OUT_VAR` form instead of `TARGET`;
 - `wolaz_install_test`: installs into a scratch directory and compares the
   files with `test/installed_files_golden.txt`.
 
 `test/run_cmake_tests.sh` runs every way of using the CMake build: the runtime
-alone as C++14, C++17 and C++20; the plugin, with `ctest` and an install; a
+alone as C++14, C++17 and C++20; the plugin, with `ctest` and an install, and
+again with `wolaz_generate()` running `protoc` itself rather than through
+`protobuf_generate()`; a
 project using the installed Wolaz through `find_package`; and a project using
 Wolaz's sources with no protobuf, as a cross-compiling build does. Set
 `PROTOBUF_PREFIX` to an installed protobuf to avoid downloading it:
@@ -144,6 +150,7 @@ PROTOBUF_PREFIX=$HOME/protobuf-36.2 cmake/test/run_cmake_tests.sh /tmp/wolaz-cma
 ```
 
 The Bazel test `//cmake:versions_test` checks that the versions in
-`CMakeLists.txt` match `MODULE.bazel`. The other Bazel tests do not cover the
+`CMakeLists.txt` match `MODULE.bazel`, including the version the protobuf
+checksum is for. The other Bazel tests do not cover the
 CMake build, so run `run_cmake_tests.sh` after changing it, or after adding,
 removing or renaming runtime or plugin sources.

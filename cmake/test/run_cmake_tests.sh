@@ -3,7 +3,9 @@
 #
 #   1. the runtime alone, with no protobuf, as C++14, C++17 and C++20;
 #   2. the plugin, against an installed protobuf (PROTOBUF_PREFIX) or, if
-#      that is not given, a downloaded one, with ctest and an install;
+#      that is not given, a downloaded one, with ctest and an install, and
+#      again with wolaz_generate() running protoc itself rather than through
+#      protobuf_generate();
 #   3. a project using the installed Wolaz through find_package(wolaz);
 #   4. a project using Wolaz's sources through add_subdirectory, with no
 #      protobuf, protoc and the plugin given as WOLAZ_PROTOC and WOLAZ_PLUGIN,
@@ -51,6 +53,12 @@ cmake -S "$source_dir" -B "$build_dir/plugin" "${common[@]}" "${plugin_args[@]}"
 cmake --build "$build_dir/plugin"
 ctest --test-dir "$build_dir/plugin" --output-on-failure
 cmake --install "$build_dir/plugin"
+
+step "plugin, wolaz_generate() without protobuf_generate()"
+cmake -S "$source_dir" -B "$build_dir/plugin-own-protoc" "${common[@]}" \
+      "${plugin_args[@]}" -D_WOLAZ_NO_PROTOBUF_GENERATE=ON
+cmake --build "$build_dir/plugin-own-protoc"
+ctest --test-dir "$build_dir/plugin-own-protoc" --output-on-failure
 
 if [[ -n "${PROTOBUF_PREFIX:-}" ]]; then
   protoc="$PROTOBUF_PREFIX/bin/protoc"

@@ -11,6 +11,21 @@ if(TARGET protoc-gen-wolaz)
     IMPORT_DIRS "${PROJECT_SOURCE_DIR}")
   target_compile_options(wolaz_roundtrip_test PRIVATE ${WOLAZ_WARNING_FLAGS})
   add_test(NAME wolaz_roundtrip_test COMMAND wolaz_roundtrip_test)
+
+  # The same, with wolaz_generate()'s OUT_VAR form instead of TARGET: the
+  # caller adds the headers to a target itself. Into a directory of its own,
+  # so that the two do not both generate the same file.
+  wolaz_generate(
+    OUT_VAR outvar_headers
+    PROTOS "${PROJECT_SOURCE_DIR}/test/road_testwork.proto"
+    IMPORT_DIRS "${PROJECT_SOURCE_DIR}"
+    PROTOC_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/outvar")
+  add_executable(wolaz_outvar_test roundtrip_test.cpp ${outvar_headers})
+  target_include_directories(wolaz_outvar_test PRIVATE
+                             "${CMAKE_CURRENT_BINARY_DIR}/outvar")
+  target_link_libraries(wolaz_outvar_test PRIVATE wolaz::runtime)
+  target_compile_options(wolaz_outvar_test PRIVATE ${WOLAZ_WARNING_FLAGS})
+  add_test(NAME wolaz_outvar_test COMMAND wolaz_outvar_test)
 endif()
 
 # What `cmake --install` installs, against installed_files_golden.txt. Only

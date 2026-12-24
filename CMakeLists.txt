@@ -17,6 +17,12 @@ cmake_minimum_required(VERSION 3.16...3.28)
 # Keep in step with MODULE.bazel; //cmake:versions_test checks.
 project(wolaz VERSION 1.0.3 LANGUAGES CXX)
 set(WOLAZ_PROTOBUF_VERSION "36.2")
+# The SHA-256 of protobuf's release archive, which the plugin build downloads
+# if no protobuf is installed, and the version it is for. Update all three
+# together: //cmake:versions_test checks that the hash is for this version.
+set(WOLAZ_PROTOBUF_SHA256_VERSION "36.2")
+set(WOLAZ_PROTOBUF_SHA256
+    "3d9642a662d10e68ebae5e53f14dcce5105684212d5078f8e0d47d1ab3ae6b64")
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(WOLAZ_IS_TOP_LEVEL ON)

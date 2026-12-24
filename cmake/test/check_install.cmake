@@ -26,7 +26,10 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "cmake --install failed: ${result}")
 endif()
 
-file(GLOB_RECURSE installed RELATIVE "${SCRATCH_DIR}" "${SCRATCH_DIR}/*")
+# Files only, as in GOLDEN. (That is GLOB_RECURSE's default; it is stated
+# here so that nobody has to look it up.)
+file(GLOB_RECURSE installed LIST_DIRECTORIES false
+     RELATIVE "${SCRATCH_DIR}" "${SCRATCH_DIR}/*")
 list(SORT installed)
 
 file(STRINGS "${GOLDEN}" lines)

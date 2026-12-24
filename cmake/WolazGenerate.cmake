@@ -127,10 +127,13 @@ function(wolaz_generate)
   endforeach()
 
   if(COMMAND protobuf_generate AND NOT _WOLAZ_NO_PROTOBUF_GENERATE)
-    # protobuf_generate() adds the headers to the target itself, given one.
-    set(target_args)
+    # protobuf_generate() needs a target or an output variable. Given a
+    # target, it adds the headers to it itself. Without one, it is given a
+    # variable of its own: OUT_VAR is set below, from `headers`, either way.
     if(arg_TARGET)
       set(target_args TARGET ${arg_TARGET})
+    else()
+      set(target_args OUT_VAR _wolaz_protobuf_generate_outputs)
     endif()
     protobuf_generate(
       ${target_args}

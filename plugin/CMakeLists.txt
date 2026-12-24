@@ -20,7 +20,8 @@ if(NOT TARGET protobuf::libprotoc)
     set(protobuf_INSTALL OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(
       protobuf
-      URL "https://github.com/protocolbuffers/protobuf/releases/download/v${WOLAZ_PROTOBUF_VERSION}/protobuf-${WOLAZ_PROTOBUF_VERSION}.tar.gz")
+      URL "https://github.com/protocolbuffers/protobuf/releases/download/v${WOLAZ_PROTOBUF_VERSION}/protobuf-${WOLAZ_PROTOBUF_VERSION}.tar.gz"
+      URL_HASH "SHA256=${WOLAZ_PROTOBUF_SHA256}")
     FetchContent_MakeAvailable(protobuf)
     # protobuf's own build adds its include directories to its directory
     # rather than to its targets, so a project that includes it with
