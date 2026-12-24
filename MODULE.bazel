@@ -1,6 +1,6 @@
 module(
     name = "wolaz_protobuf",
-    version = "1.0.4",
+    version = "1.0.5",
     bazel_compatibility = [">=8.0.0"],
 )
 

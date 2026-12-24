@@ -10,7 +10,7 @@
       inherit (nixpkgs) lib;
 
       # Keep in step with MODULE.bazel; //cmake:versions_test checks.
-      version = "1.0.4";
+      version = "1.0.5";
 
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAllSystems = f: lib.genAttrs systems (system: f (pkgsFor system));

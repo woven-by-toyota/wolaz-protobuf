@@ -2,6 +2,10 @@
 
 ## Unreleased changes
 
+## v1.0.5
+
+__2025-12-25__
+
 - Fix: `wolaz.hpp` includes `<ios>` for `std::streamsize`, so that it compiles with libc++
 
 ## v1.0.4
