@@ -35,6 +35,13 @@ std::atomic<long> allocations{0};
 
 // The C++ allocation functions. The others, such as the array and nothrow
 // forms, call these.
+//
+// They allocate with malloc() and free with free(). Optimizing GCC inlines
+// them into their callers and then warns, wrongly, that memory from operator
+// new is passed to free(); with -Werror that fails the build.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
 void* operator new(std::size_t size) {
   ++allocations;
   if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
@@ -304,12 +311,19 @@ void test_encode_does_not_allocate() {
   CHECK(section.parts(0).lane().lanes_next_size() == 3);
 }
 
-// The counter itself works.
+// The counter itself works. Since C++14 a compiler may remove an allocation
+// whose result is never used ([expr.new], N3664), and std::allocator's
+// too, so each result is stored through a volatile pointer, which the
+// compiler must assume is read.
 void test_counter_counts() {
-  CHECK(allocations_during([] { delete new int(1); }) > 0);
+  CHECK(allocations_during([] {
+          int* volatile p = new int(1);
+          delete p;
+        }) > 0);
   CHECK(allocations_during([] {
           std::vector<int> v(1000);
-          static_cast<void>(v);
+          int* volatile p = v.data();
+          static_cast<void>(p);
         }) > 0);
 }
 

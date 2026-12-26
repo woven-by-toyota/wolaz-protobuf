@@ -9,6 +9,7 @@
 | `//test:road_testwork_encode` | `test/road_testwork.proto`: encoded by wolaz, decoded by stock protobuf |
 | `//test:cpp14_test` | the runtime and generated code compiled as C++14 with `-pedantic-errors`, decoding hand-written bytes and encoding them again |
 | `//test:allocation_test` | that decoding, every field to every depth, and encoding, callbacks included, make no heap allocation, counted by replacing `operator new` and `malloc` |
+| `//test:allocation_test_opt` | the same as `allocation_test`, compiled with `-O2` in every compilation mode |
 | `//cmake:versions_test` | that the Wolaz and protobuf versions in the CMake build and `flake.nix` match `MODULE.bazel`'s |
 | `//conformance:conformance_test` | Google's protobuf conformance suite, decoding with wolaz and encoding with stock protobuf |
 | `//conformance:conformance_encode_test` | the same suite, decoding and encoding with wolaz |

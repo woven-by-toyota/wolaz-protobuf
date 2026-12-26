@@ -251,6 +251,9 @@ decodes test messages, reading every field to every depth, including
 recursive, repeated, map and oneof fields, and encodes them again, callbacks
 included, into fixed buffers, and checks that the count did not change. It
 also checks malformed input, a buffer too small, and that the counter counts.
+`//test:allocation_test_opt` is the same test compiled with `-O2` in every
+compilation mode, since an optimizing compiler may remove allocations whose
+results are unused, which the counter's own checks must survive.
 
 Neither is a formal proof. The function effect analysis has known gaps, and
 the run-time test covers only the inputs it runs.

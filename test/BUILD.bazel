@@ -96,6 +96,21 @@ cc_test(
     ],
 )
 
+# The same, always optimized, whatever the compilation mode: an optimizing
+# compiler may remove an allocation whose result is unused, which the test's
+# own checks of its counter must survive.
+cc_test(
+    name = "allocation_test_opt",
+    srcs = ["allocation_test.cpp"],
+    copts = WOLAZ_COPTS + ["-O2"],
+    deps = [
+        ":example_cc_proto",
+        ":example_wolaz_proto",
+        ":road_testwork_cc_proto",
+        ":road_testwork_wolaz_proto",
+    ],
+)
+
 # String fields that are and are not validated as UTF-8: an editions file,
 # and a proto2 file. (Every proto3 string field is validated.)
 proto_library(
