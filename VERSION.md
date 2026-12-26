@@ -3,6 +3,7 @@
 ## Unreleased changes
 
 - Fix: `wolaz_generate()` creates `PROTOC_OUT_DIR`, as the Makefile and Visual Studio generators need
+- Fix: a library that uses `wolaz_generate()` can be exported with `install(EXPORT)`
 
 ## v1.0.5
 

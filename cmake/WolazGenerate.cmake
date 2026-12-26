@@ -11,8 +11,8 @@
 # .proto's path relative to its import directory, as protoc does. With
 # TARGET, the headers are added to the target's sources, so that they are
 # generated before it is compiled, PROTOC_OUT_DIR is added to its include
-# path, and the target is linked to wolaz::runtime. The generated code is
-# header-only. (target_link_libraries is called with PUBLIC, so the target's
+# path while it builds (BUILD_INTERFACE), and the target is linked to
+# wolaz::runtime. The generated code is header-only. (target_link_libraries is called with PUBLIC, so the target's
 # other target_link_libraries calls must use a keyword too.)
 #
 # protoc and the plugin run on the build machine. They are found, in order:
@@ -175,7 +175,11 @@ function(wolaz_generate)
   endif()
 
   if(arg_TARGET)
-    target_include_directories(${arg_TARGET} PUBLIC "${arg_PROTOC_OUT_DIR}")
+    # Only while building: PROTOC_OUT_DIR is usually in the build tree, which
+    # an exported target must not refer to. A library whose installed headers
+    # include the generated ones installs them itself; see cmake/README.md.
+    target_include_directories(${arg_TARGET} PUBLIC
+                               "$<BUILD_INTERFACE:${arg_PROTOC_OUT_DIR}>")
     if(TARGET wolaz::runtime)
       target_link_libraries(${arg_TARGET} PUBLIC wolaz::runtime)
     endif()

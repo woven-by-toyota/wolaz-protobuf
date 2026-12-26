@@ -71,6 +71,41 @@ in this order:
 If protobuf's CMake package is loaded, `wolaz_generate` uses its
 `protobuf_generate()`. Otherwise it runs `protoc` itself, in the same way.
 
+### A library that exports its targets
+
+`wolaz_generate()` adds `PROTOC_OUT_DIR` to the target's include path only
+while it builds (`$<BUILD_INTERFACE:...>`), so a library that uses it can be
+installed with `install(EXPORT)`. If the library's own public headers include
+the generated headers, it must also install them, at the same relative path,
+and give its installed headers' directory as its `INSTALL_INTERFACE`:
+
+```cmake
+include(GNUInstallDirs)
+
+add_library(road STATIC road.cpp)
+wolaz_generate(
+  TARGET road
+  PROTOS proto/maps/road.proto
+  IMPORT_DIRS proto
+  PROTOC_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(road PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+
+install(TARGETS road EXPORT road-targets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(FILES include/road.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/maps/road.wolaz.hpp"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/maps")
+install(EXPORT road-targets NAMESPACE road:: DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/road")
+```
+
+The exported library links `wolaz::runtime`, so its package config must find
+Wolaz too, with `find_dependency(wolaz CONFIG)`. A project that includes Wolaz
+with `add_subdirectory` instead must set `WOLAZ_INSTALL` to `ON`, which is
+`OFF` by default there, so that `wolaz::runtime` is installed and exported
+too; otherwise `install(EXPORT)` fails with "requires target "wolaz" that is
+not in any export set". `test/exporter` is a complete example.
+
 ## Cross-compiling
 
 The plugin runs on the build machine; the runtime and the generated code run
@@ -142,7 +177,10 @@ alone as C++14, C++17 and C++20; the plugin, with `ctest` and an install, and
 again with `wolaz_generate()` running `protoc` itself rather than through
 `protobuf_generate()`, and again with the Unix Makefiles generator; a
 project using the installed Wolaz through `find_package`; and a project using
-Wolaz's sources with no protobuf, as a cross-compiling build does. Set
+Wolaz's sources with no protobuf, as a cross-compiling build does; and a
+library that uses `wolaz_generate()`, exported with `install(EXPORT)` and
+used by another project, with Wolaz through `find_package` and through
+`add_subdirectory`. Set
 `PROTOBUF_PREFIX` to an installed protobuf to avoid downloading it:
 
 ```sh

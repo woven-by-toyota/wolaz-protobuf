@@ -10,7 +10,10 @@
 #   3. a project using the installed Wolaz through find_package(wolaz);
 #   4. a project using Wolaz's sources through add_subdirectory, with no
 #      protobuf, protoc and the plugin given as WOLAZ_PROTOC and WOLAZ_PLUGIN,
-#      the way a cross-compiling build for an embedded target does.
+#      the way a cross-compiling build for an embedded target does;
+#   5. a library that uses wolaz_generate() and is installed and exported
+#      with install(EXPORT), through find_package(wolaz) and through
+#      add_subdirectory, and a project that uses the installed library.
 #
 #   cmake/test/run_cmake_tests.sh [BUILD_DIR]
 #
@@ -87,5 +90,29 @@ cmake -S "$consumer" -B "$build_dir/consumer-cross" -G Ninja \
       -DWOLAZ_PLUGIN="$build_dir/install/bin/protoc-gen-wolaz"
 cmake --build "$build_dir/consumer-cross"
 ctest --test-dir "$build_dir/consumer-cross" --output-on-failure
+
+for how in find_package add_subdirectory; do
+  step "a library exported with install(EXPORT), Wolaz through $how"
+  exporter_args=(-DCMAKE_PREFIX_PATH="$build_dir/install"
+                 -DCMAKE_INSTALL_PREFIX="$build_dir/road-$how")
+  if [[ $how == add_subdirectory ]]; then
+    exporter_args=(-DWOLAZ_SOURCE_DIR="$source_dir"
+                   -DWOLAZ_PROTOC="$protoc"
+                   -DWOLAZ_PLUGIN="$build_dir/install/bin/protoc-gen-wolaz"
+                   -DCMAKE_INSTALL_PREFIX="$build_dir/road-$how")
+  else
+    exporter_args+=(-DWOLAZ_PROTOC="$protoc")
+  fi
+  cmake -S "$source_dir/cmake/test/exporter" -B "$build_dir/exporter-$how" \
+        -G Ninja "${exporter_args[@]}"
+  cmake --build "$build_dir/exporter-$how"
+  cmake --install "$build_dir/exporter-$how"
+  user_prefix="$build_dir/road-$how"
+  [[ $how == find_package ]] && user_prefix="$user_prefix;$build_dir/install"
+  cmake -S "$source_dir/cmake/test/exporter-user" -B "$build_dir/user-$how" \
+        -G Ninja -DCMAKE_PREFIX_PATH="$user_prefix"
+  cmake --build "$build_dir/user-$how"
+  ctest --test-dir "$build_dir/user-$how" --output-on-failure
+done
 
 step "all CMake tests passed ($build_dir)"
