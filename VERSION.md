@@ -2,6 +2,10 @@
 
 ## Unreleased changes
 
+## v1.0.6
+
+__2025-12-28__
+
 - Fix: CMake, `wolaz_generate()` creates `PROTOC_OUT_DIR`, as the Makefile and Visual Studio generators need *by James Brock*
 - Fix: CMake, a library that uses `wolaz_generate()` can be exported with `install(EXPORT)` *by James Brock*
 - Fix: `allocation_test` passes when compiled with optimization *by James Brock*
@@ -11,7 +15,7 @@
 
 __2025-12-25__
 
-- Fix: `wolaz.hpp` includes `<ios>` for `std::streamsize`, so that it compiles with libc++
+- Fix: `wolaz.hpp` includes `<ios>` for `std::streamsize`, so that it compiles with libc++ *by James Brock*
 
 ## v1.0.4
 
