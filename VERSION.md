@@ -2,6 +2,8 @@
 
 ## Unreleased changes
 
+- Fix: `wolaz_generate()` creates `PROTOC_OUT_DIR`, as the Makefile and Visual Studio generators need
+
 ## v1.0.5
 
 __2025-12-25__

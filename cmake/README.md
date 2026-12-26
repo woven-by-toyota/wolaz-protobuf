@@ -140,7 +140,7 @@ With `WOLAZ_BUILD_TESTS=ON`, `ctest` runs:
 `test/run_cmake_tests.sh` runs every way of using the CMake build: the runtime
 alone as C++14, C++17 and C++20; the plugin, with `ctest` and an install, and
 again with `wolaz_generate()` running `protoc` itself rather than through
-`protobuf_generate()`; a
+`protobuf_generate()`, and again with the Unix Makefiles generator; a
 project using the installed Wolaz through `find_package`; and a project using
 Wolaz's sources with no protobuf, as a cross-compiling build does. Set
 `PROTOBUF_PREFIX` to an installed protobuf to avoid downloading it:

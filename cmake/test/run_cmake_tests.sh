@@ -5,7 +5,8 @@
 #   2. the plugin, against an installed protobuf (PROTOBUF_PREFIX) or, if
 #      that is not given, a downloaded one, with ctest and an install, and
 #      again with wolaz_generate() running protoc itself rather than through
-#      protobuf_generate();
+#      protobuf_generate(), and again with the Unix Makefiles generator,
+#      which, unlike Ninja, does not create output directories itself;
 #   3. a project using the installed Wolaz through find_package(wolaz);
 #   4. a project using Wolaz's sources through add_subdirectory, with no
 #      protobuf, protoc and the plugin given as WOLAZ_PROTOC and WOLAZ_PLUGIN,
@@ -53,6 +54,12 @@ cmake -S "$source_dir" -B "$build_dir/plugin" "${common[@]}" "${plugin_args[@]}"
 cmake --build "$build_dir/plugin"
 ctest --test-dir "$build_dir/plugin" --output-on-failure
 cmake --install "$build_dir/plugin"
+
+step "plugin, Unix Makefiles generator"
+cmake -S "$source_dir" -B "$build_dir/plugin-makefiles" -G "Unix Makefiles" \
+      -DCMAKE_BUILD_TYPE=Release -DWOLAZ_WARNINGS_AS_ERRORS=ON "${plugin_args[@]}"
+cmake --build "$build_dir/plugin-makefiles" --parallel
+ctest --test-dir "$build_dir/plugin-makefiles" --output-on-failure
 
 step "plugin, wolaz_generate() without protobuf_generate()"
 cmake -S "$source_dir" -B "$build_dir/plugin-own-protoc" "${common[@]}" \

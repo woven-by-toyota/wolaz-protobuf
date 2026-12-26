@@ -126,6 +126,11 @@ function(wolaz_generate)
     list(APPEND headers "${arg_PROTOC_OUT_DIR}/${header}")
   endforeach()
 
+  # protoc creates directories below its output directory, but not the
+  # directory itself. Ninja creates it anyway, as the directory of a
+  # command's outputs; the Makefile and Visual Studio generators do not.
+  file(MAKE_DIRECTORY "${arg_PROTOC_OUT_DIR}")
+
   if(COMMAND protobuf_generate AND NOT _WOLAZ_NO_PROTOBUF_GENERATE)
     # protobuf_generate() needs a target or an output variable. Given a
     # target, it adds the headers to it itself. Without one, it is given a
@@ -148,7 +153,6 @@ function(wolaz_generate)
       # rebuilt plugin would not regenerate the headers without this.
       DEPENDENCIES ${plugin_dep})
   else()
-    file(MAKE_DIRECTORY "${arg_PROTOC_OUT_DIR}")
     list(LENGTH proto_files count)
     math(EXPR last "${count} - 1")
     foreach(i RANGE ${last})
