@@ -2,8 +2,13 @@
 
 ## Unreleased changes
 
+## v1.0.7
+
+__2026-12-28__
+
 - Fix: CMake, `wolaz_install_test` uses the platform's library and executable names so it passes on Windows *by James Brock*
 - Fix: CMake, `protoc-gen-wolaz` matches protobuf's MSVC runtime library when protobuf is built in-tree *by James Brock*
+- CI workflow cmake.yml
 
 ## v1.0.6
 
@@ -16,7 +21,7 @@ __2025-12-28__
 
 ## v1.0.5
 
-__2025-12-25__
+__2026-12-25__
 
 - Fix: `wolaz.hpp` includes `<ios>` for `std::streamsize`, so that it compiles with libc++ *by James Brock*
 
