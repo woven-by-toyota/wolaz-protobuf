@@ -1,0 +1,185 @@
+name: CMake
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cmake-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  unix:
+    name: CMake (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y ninja-build
+          else
+            brew install ninja
+          fi
+
+      - name: Read protobuf version and checksum from CMakeLists.txt
+        id: pb
+        shell: bash
+        run: |
+          python3 - << 'EOF' >> "$GITHUB_OUTPUT"
+          import re
+          txt = open("CMakeLists.txt").read()
+          ver = re.search(r'set\(WOLAZ_PROTOBUF_VERSION\s+"([^"]+)"\)', txt).group(1)
+          sha = re.search(r'set\(WOLAZ_PROTOBUF_SHA256\s+"([^"]+)"\)', txt, re.S).group(1)
+          print(f"version={ver}")
+          print(f"sha256={sha}")
+          EOF
+
+      - name: Cache installed protobuf ${{ steps.pb.outputs.version }}
+        id: cache-pb
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wolaz-protobuf-prefix
+          key: protobuf-${{ runner.os }}-${{ runner.arch }}-${{ steps.pb.outputs.version }}-${{ steps.pb.outputs.sha256 }}
+
+      - name: Build and install protobuf ${{ steps.pb.outputs.version }}
+        if: steps.cache-pb.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          PROTOBUF_VERSION: ${{ steps.pb.outputs.version }}
+          PROTOBUF_SHA256: ${{ steps.pb.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/pb-build"
+          prefix="$HOME/.cache/wolaz-protobuf-prefix"
+          mkdir -p "$work"
+          archive="$work/protobuf-${PROTOBUF_VERSION}.tar.gz"
+          curl -fsSL \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOBUF_VERSION}/protobuf-${PROTOBUF_VERSION}.tar.gz" \
+            -o "$archive"
+          python3 -c '
+          import hashlib, sys
+          got = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+          if got != sys.argv[2]:
+              sys.exit(f"SHA-256 mismatch: {got} != {sys.argv[2]}")
+          ' "$archive" "$PROTOBUF_SHA256"
+          tar -xzf "$archive" -C "$work"
+          cmake -S "$work/protobuf-${PROTOBUF_VERSION}" -B "$work/build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -Dprotobuf_BUILD_TESTS=OFF \
+            -Dprotobuf_BUILD_CONFORMANCE=OFF \
+            -Dprotobuf_BUILD_EXAMPLES=OFF \
+            -Dprotobuf_BUILD_LIBPROTOC=ON \
+            -Dprotobuf_INSTALL=ON \
+            -Dprotobuf_FORCE_FETCH_DEPENDENCIES=ON \
+            -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build "$work/build"
+          cmake --install "$work/build"
+
+      - name: Run CMake test suite
+        shell: bash
+        run: |
+          PROTOBUF_PREFIX="$HOME/.cache/wolaz-protobuf-prefix" \
+            cmake/test/run_cmake_tests.sh "$RUNNER_TEMP/wolaz-cmake"
+
+  windows:
+    name: CMake (windows-latest)
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run CMake test suite (MSVC)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          $sourceDir = (Get-Location).Path
+          # Keep build paths short to stay well under Windows MAX_PATH.
+          $buildDir = Join-Path $env:RUNNER_TEMP "w"
+          $installDir = Join-Path $buildDir "inst"
+
+          foreach ($std in 14, 17, 20) {
+            Write-Host "`n=== runtime only, C++$std ==="
+            $b = Join-Path $buildDir "rt$std"
+            cmake -S $sourceDir -B $b -DWOLAZ_BUILD_TESTS=ON "-DCMAKE_CXX_STANDARD=$std"
+            cmake --build $b --config Release --parallel
+            ctest --test-dir $b -C Release --output-on-failure
+          }
+
+          Write-Host "`n=== plugin (FetchContent protobuf, default MSVC runtime) ==="
+          $plgDir = Join-Path $buildDir "plg"
+          cmake -S $sourceDir -B $plgDir `
+            -DWOLAZ_BUILD_PLUGIN=ON `
+            -DWOLAZ_BUILD_TESTS=ON `
+            -DWOLAZ_FETCH_PROTOBUF=ON `
+            "-DCMAKE_INSTALL_PREFIX=$installDir"
+          cmake --build $plgDir --config Release --parallel
+          ctest --test-dir $plgDir -C Release --output-on-failure
+          cmake --install $plgDir --config Release
+
+          $protoc = Get-ChildItem -Path $plgDir -Recurse -Filter protoc.exe |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $protoc) { throw "protoc.exe not found under $plgDir" }
+          $pluginExe = Join-Path $installDir "bin\protoc-gen-wolaz.exe"
+          $consumer = Join-Path $sourceDir "cmake\test\consumer"
+
+          Write-Host "`n=== find_package(wolaz) ==="
+          $b = Join-Path $buildDir "c-inst"
+          cmake -S $consumer -B $b "-DCMAKE_PREFIX_PATH=$installDir" "-DWOLAZ_PROTOC=$protoc"
+          cmake --build $b --config Release --parallel
+          ctest --test-dir $b -C Release --output-on-failure
+
+          Write-Host "`n=== add_subdirectory, no protobuf, host tools given ==="
+          $b = Join-Path $buildDir "c-sub"
+          cmake -S $consumer -B $b `
+            "-DWOLAZ_SOURCE_DIR=$sourceDir" `
+            "-DWOLAZ_PROTOC=$protoc" `
+            "-DWOLAZ_PLUGIN=$pluginExe"
+          cmake --build $b --config Release --parallel
+          ctest --test-dir $b -C Release --output-on-failure
+
+          foreach ($how in "find_package", "add_subdirectory") {
+            Write-Host "`n=== exported library, Wolaz through $how ==="
+            $roadDir = Join-Path $buildDir "r-$how"
+            $expBuild = Join-Path $buildDir "e-$how"
+            $usrBuild = Join-Path $buildDir "u-$how"
+            $expSrc = Join-Path $sourceDir "cmake\test\exporter"
+            $usrSrc = Join-Path $sourceDir "cmake\test\exporter-user"
+
+            if ($how -eq "add_subdirectory") {
+              cmake -S $expSrc -B $expBuild `
+                "-DWOLAZ_SOURCE_DIR=$sourceDir" `
+                "-DWOLAZ_PROTOC=$protoc" `
+                "-DWOLAZ_PLUGIN=$pluginExe" `
+                "-DCMAKE_INSTALL_PREFIX=$roadDir"
+              $userPrefix = $roadDir
+            } else {
+              cmake -S $expSrc -B $expBuild `
+                "-DCMAKE_PREFIX_PATH=$installDir" `
+                "-DWOLAZ_PROTOC=$protoc" `
+                "-DCMAKE_INSTALL_PREFIX=$roadDir"
+              $userPrefix = "$roadDir;$installDir"
+            }
+
+            cmake --build $expBuild --config Release --parallel
+            cmake --install $expBuild --config Release
+
+            cmake -S $usrSrc -B $usrBuild "-DCMAKE_PREFIX_PATH=$userPrefix"
+            cmake --build $usrBuild --config Release --parallel
+            ctest --test-dir $usrBuild -C Release --output-on-failure
+          }
