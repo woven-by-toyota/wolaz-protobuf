@@ -26,6 +26,23 @@ if(TARGET protoc-gen-wolaz)
   target_link_libraries(wolaz_outvar_test PRIVATE wolaz::runtime)
   target_compile_options(wolaz_outvar_test PRIVATE ${WOLAZ_WARNING_FLAGS})
   add_test(NAME wolaz_outvar_test COMMAND wolaz_outvar_test)
+
+  # The same, with TARGET and a relative PROTOC_OUT_DIR, which is relative to
+  # the current binary directory, and does not exist yet.
+  add_executable(wolaz_relative_out_test roundtrip_test.cpp)
+  wolaz_generate(
+    TARGET wolaz_relative_out_test
+    PROTOS "${PROJECT_SOURCE_DIR}/test/road_testwork.proto"
+    IMPORT_DIRS "${PROJECT_SOURCE_DIR}"
+    PROTOC_OUT_DIR relative_out)
+  target_compile_options(wolaz_relative_out_test PRIVATE ${WOLAZ_WARNING_FLAGS})
+  add_test(NAME wolaz_relative_out_test COMMAND wolaz_relative_out_test)
+  # Generated into the binary directory, and nothing in the source tree.
+  add_test(NAME wolaz_relative_out_location_test
+           COMMAND "${CMAKE_COMMAND}"
+             "-DEXPECTED=${CMAKE_CURRENT_BINARY_DIR}/relative_out/test/road_testwork.wolaz.hpp"
+             "-DUNEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/relative_out"
+             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_relative_out.cmake")
 endif()
 
 # What `cmake --install` installs, against installed_files_golden.txt. Only

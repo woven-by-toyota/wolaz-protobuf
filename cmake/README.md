@@ -56,7 +56,7 @@ subdirectory of an import directory, such as `proto/maps/road.proto`, gives
 | `TARGET` | An existing target, given the generated headers. Its other `target_link_libraries` calls must use a keyword, such as `PRIVATE`, because `wolaz_generate` uses `PUBLIC`. |
 | `PROTOS` | The `.proto` files. List every one that is imported, too: `protoc` generates only the files named. |
 | `IMPORT_DIRS` | `protoc -I` directories. Default: the current source directory. |
-| `PROTOC_OUT_DIR` | Where to generate. Default: the current binary directory. |
+| `PROTOC_OUT_DIR` | Where to generate. Default: the current binary directory. A relative path is relative to the current binary directory. |
 | `OUT_VAR` | A variable to set to the generated headers' paths. Either this or `TARGET` is required. |
 
 `protoc` and the plugin run on the build machine. `wolaz_generate` finds them
@@ -169,6 +169,9 @@ With `WOLAZ_BUILD_TESTS=ON`, `ctest` runs:
   again;
 - `wolaz_outvar_test`, if the plugin is built: the same, with
   `wolaz_generate()`'s `OUT_VAR` form instead of `TARGET`;
+- `wolaz_relative_out_test` and `wolaz_relative_out_location_test`, if the
+  plugin is built: the same, with a relative `PROTOC_OUT_DIR`, and that the
+  header was generated in the binary directory, not the source directory;
 - `wolaz_install_test`: installs into a scratch directory and compares the
   files with `test/installed_files_golden.txt`.
 

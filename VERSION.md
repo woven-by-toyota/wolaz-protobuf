@@ -2,9 +2,10 @@
 
 ## Unreleased changes
 
-- Fix: `wolaz_generate()` creates `PROTOC_OUT_DIR`, as the Makefile and Visual Studio generators need
-- Fix: a library that uses `wolaz_generate()` can be exported with `install(EXPORT)`
-- Fix: `allocation_test` passes when compiled with optimization
+- Fix: CMake, `wolaz_generate()` creates `PROTOC_OUT_DIR`, as the Makefile and Visual Studio generators need *by James Brock*
+- Fix: CMake, a library that uses `wolaz_generate()` can be exported with `install(EXPORT)` *by James Brock*
+- Fix: `allocation_test` passes when compiled with optimization *by James Brock*
+- Fix: CMake, a relative `PROTOC_OUT_DIR` in `wolaz_generate()` is relative to the current binary directory *by James Brock*
 
 ## v1.0.5
 

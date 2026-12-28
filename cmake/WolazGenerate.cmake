@@ -4,7 +4,8 @@
 #     TARGET my_app                  # an existing target, or OUT_VAR
 #     PROTOS road.proto ...
 #     [IMPORT_DIRS dir ...]          # protoc -I; default: this directory
-#     [PROTOC_OUT_DIR dir]           # default: this binary directory
+#     [PROTOC_OUT_DIR dir]           # default, and base of a relative dir:
+#                                    # this binary directory
 #     [OUT_VAR var])                 # set to the generated headers
 #
 # For each foo.proto it generates foo.wolaz.hpp, under PROTOC_OUT_DIR at the
@@ -89,6 +90,12 @@ function(wolaz_generate)
   if(NOT arg_PROTOC_OUT_DIR)
     set(arg_PROTOC_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
   endif()
+  # Generated files belong in the build tree, so a relative PROTOC_OUT_DIR is
+  # relative to the current binary directory. Made absolute here, once, for
+  # every use below: file(MAKE_DIRECTORY) would otherwise take it relative to
+  # the source directory, and target include directories must be absolute.
+  get_filename_component(arg_PROTOC_OUT_DIR "${arg_PROTOC_OUT_DIR}" ABSOLUTE
+                         BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
   if(NOT arg_IMPORT_DIRS)
     set(arg_IMPORT_DIRS "${CMAKE_CURRENT_SOURCE_DIR}")
   endif()
