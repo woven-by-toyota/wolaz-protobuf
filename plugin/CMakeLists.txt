@@ -53,6 +53,17 @@ if(WOLAZ_FETCHED_PROTOBUF_INCLUDES)
   target_include_directories(protoc-gen-wolaz PRIVATE
                              ${WOLAZ_FETCHED_PROTOBUF_INCLUDES})
 endif()
+if(MSVC AND TARGET libprotobuf)
+  # When protobuf is built in this build, its CMakeLists.txt sets
+  # CMAKE_MSVC_RUNTIME_LIBRARY in its own directory (to the static runtime by
+  # default). Match whatever runtime protobuf chose so the plugin links.
+  get_target_property(_wolaz_protobuf_msvc_runtime libprotobuf
+                      MSVC_RUNTIME_LIBRARY)
+  if(_wolaz_protobuf_msvc_runtime)
+    set_property(TARGET protoc-gen-wolaz
+                 PROPERTY MSVC_RUNTIME_LIBRARY "${_wolaz_protobuf_msvc_runtime}")
+  endif()
+endif()
 target_compile_features(protoc-gen-wolaz PRIVATE cxx_std_17)
 # libprotoc's headers raise -Wunused-parameter, which we do not control.
 target_compile_options(protoc-gen-wolaz PRIVATE ${WOLAZ_WARNING_FLAGS}

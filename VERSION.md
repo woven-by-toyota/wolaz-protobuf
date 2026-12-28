@@ -3,6 +3,7 @@
 ## Unreleased changes
 
 - Fix: CMake, `wolaz_install_test` uses the platform's library and executable names so it passes on Windows *by James Brock*
+- Fix: CMake, `protoc-gen-wolaz` matches protobuf's MSVC runtime library when protobuf is built in-tree *by James Brock*
 
 ## v1.0.6
 
