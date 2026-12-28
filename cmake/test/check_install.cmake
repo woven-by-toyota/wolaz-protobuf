@@ -1,8 +1,8 @@
 # Installs the build in BUILD_DIR into a scratch prefix, and checks that the
 # installed files are exactly those in GOLDEN. Lines in GOLDEN may use
-# @LIBDIR@, @BINDIR@, @INCLUDEDIR@ and @CONFIG@ (the build type, lower case,
-# or `noconfig`); lines starting `plugin:` are expected only if HAS_PLUGIN.
-# Run by the wolaz_install_test test.
+# @LIBDIR@, @BINDIR@, @INCLUDEDIR@, @LIB_PREFIX@, @LIB_SUFFIX@, @EXE_SUFFIX@
+# and @CONFIG@ (the build type, lower case, or `noconfig`); lines starting
+# `plugin:` are expected only if HAS_PLUGIN. Run by the wolaz_install_test test.
 
 # Without this, CMake expands "@VAR@" in quoted arguments (policy CMP0053).
 cmake_minimum_required(VERSION 3.16)
@@ -47,6 +47,9 @@ foreach(line IN LISTS lines)
   string(REPLACE "@LIBDIR@" "${LIBDIR}" line "${line}")
   string(REPLACE "@BINDIR@" "${BINDIR}" line "${line}")
   string(REPLACE "@INCLUDEDIR@" "${INCLUDEDIR}" line "${line}")
+  string(REPLACE "@LIB_PREFIX@" "${LIB_PREFIX}" line "${line}")
+  string(REPLACE "@LIB_SUFFIX@" "${LIB_SUFFIX}" line "${line}")
+  string(REPLACE "@EXE_SUFFIX@" "${EXE_SUFFIX}" line "${line}")
   string(REPLACE "@CONFIG@" "${CONFIG}" line "${line}")
   list(APPEND expected "${line}")
 endforeach()

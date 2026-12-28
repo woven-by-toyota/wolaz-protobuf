@@ -65,6 +65,9 @@ if(WOLAZ_INSTALL
              "-DLIBDIR=${CMAKE_INSTALL_LIBDIR}"
              "-DBINDIR=${CMAKE_INSTALL_BINDIR}"
              "-DINCLUDEDIR=${CMAKE_INSTALL_INCLUDEDIR}"
+             "-DLIB_PREFIX=${CMAKE_STATIC_LIBRARY_PREFIX}"
+             "-DLIB_SUFFIX=${CMAKE_STATIC_LIBRARY_SUFFIX}"
+             "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
              "-DHAS_PLUGIN=${has_plugin}"
              "-DCONFIG=$<CONFIG>"
              -P "${CMAKE_CURRENT_SOURCE_DIR}/check_install.cmake")

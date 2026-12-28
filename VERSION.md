@@ -2,6 +2,8 @@
 
 ## Unreleased changes
 
+- Fix: CMake, `wolaz_install_test` uses the platform's library and executable names so it passes on Windows *by James Brock*
+
 ## v1.0.6
 
 __2025-12-28__
